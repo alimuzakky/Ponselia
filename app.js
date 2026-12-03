@@ -7,7 +7,7 @@
 
 const MENU = [
   { id: 'dashboard',  label: 'Dashboard',  icon: '📊' },
-  { id: 'servis',     label: 'Penjualan',  icon: '🛠️' },
+  { id: 'servis',     label: 'Servis',     icon: '🛠️' },
   { id: 'pembelian',  label: 'Pembelian',  icon: '📦' },
   { id: 'customer',   label: 'Customer',   icon: '👥' },
   { id: 'laporan',    label: 'Laporan',    icon: '📑' },
@@ -166,7 +166,11 @@ function renderHalaman() {
   window.scrollTo(0, 0);
 
   if (halaman === 'dashboard') return viewDashboard();
-  if (halaman === 'servis') return viewServis();
+  if (halaman === 'servis') {
+    if (param === 'status') return viewServisBelumAda('status', 'Status Servis');
+    if (param === 'nota') return viewServisBelumAda('nota', 'Nota Servis');
+    return viewServis();
+  }
   if (halaman === 'customer') return param ? viewCustomerDetail(param) : viewCustomerList();
   if (halaman === 'pembelian') return viewBelumAda('Pembelian');
   if (halaman === 'laporan') return viewBelumAda('Laporan');
@@ -224,10 +228,26 @@ async function viewDashboard() {
     </div>`;
 }
 
-/* ---------- Penjualan > Transaksi Servis ---------- */
+/* ---------- Servis (submenu: Catat transaksi, Status servis, Nota servis) ---------- */
+function subTabs(aktif) {
+  const tabs = [
+    { id: 'catat',  label: 'Catat transaksi', href: '#/servis' },
+    { id: 'status', label: 'Status servis',   href: '#/servis/status' },
+    { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
+  ];
+  return `<div class="subtabs">${tabs.map((t) =>
+    `<a href="${t.href}" class="${t.id === aktif ? 'active' : ''}">${t.label}</a>`).join('')}</div>`;
+}
+
+function viewServisBelumAda(tab, judul) {
+  content.innerHTML = `<h1>Servis</h1>${subTabs(tab)}
+    <div class="card center muted"><b>${esc(judul)}</b><br>Fitur ini akan dibuat pada tahap berikutnya.</div>`;
+}
+
 async function viewServis() {
   content.innerHTML = `
-    <h1>Transaksi Servis</h1>
+    <h1>Servis</h1>
+    ${subTabs('catat')}
     <div class="card">
       <h2 id="judulForm">Servis baru</h2>
       <form id="formServis" autocomplete="off">

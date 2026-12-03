@@ -53,6 +53,10 @@ input:focus,textarea:focus{outline:2px solid #99f6e4;border-color:var(--brand)}
 .center{text-align:center}
 .error{color:var(--danger);font-size:.9rem;margin-top:10px}
 
+.subtabs{display:flex;gap:6px;margin:0 0 16px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.subtabs a{white-space:nowrap;text-decoration:none;color:var(--muted);padding:9px 14px;border-bottom:3px solid transparent;font-weight:600;font-size:.9rem}
+.subtabs a.active{color:var(--brand);border-bottom-color:var(--brand)}
+
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
 @media (min-width:768px){.stats{grid-template-columns:repeat(4,1fr)}}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
