@@ -477,18 +477,49 @@ async function viewServis() {
     <div class="card">
       <h2 id="judulForm">Servis baru</h2>
       <form id="formServis" autocomplete="off">
-        <div class="grid">
-          <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
-          <label>Nomor telepon<input type="tel" name="no_hp" inputmode="tel" required placeholder="08xxxxxxxxxx"></label>
-          <label>Nama customer<input name="nama" required></label>
-          <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: Samsung A12"></label>
-          <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
-          <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
-          <label>Garansi<input name="garansi" placeholder="contoh: 30 hari"></label>
-          <label class="full">Kerusakan<textarea name="kerusakan" rows="2" required></textarea></label>
-          <label class="full">Password dan pola<input name="password_pola" placeholder="contoh: 1234 atau pola huruf L"></label>
+
+        <div class="blok">
+          <div class="blok-judul">
+            <h3>1. Data customer</h3>
+            <button class="btn green small" type="button" id="btnCustBaru">+ Customer baru</button>
+          </div>
+
+          <div id="boxCustBaru" class="custbaru" hidden>
+            <div class="grid">
+              <label>Nama customer<input id="cbNama"></label>
+              <label>Kontak (WhatsApp)<input id="cbHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx"></label>
+              <label class="full">Alamat<input id="cbAlamat"></label>
+            </div>
+            <div class="error" id="cbError" hidden></div>
+            <div class="row">
+              <button class="btn small" type="button" id="cbSimpan">Simpan customer</button>
+              <button class="btn ghost small" type="button" id="cbBatal">Batal</button>
+            </div>
+          </div>
+
+          <div class="grid">
+            <label class="full">Nama konsumen <span class="wajib">*</span>
+              <input id="custPilih" list="daftarCust" placeholder="Ketik atau pilih customer"></label>
+            <datalist id="daftarCust"></datalist>
+            <label>Alamat<input id="custAlamat" readonly></label>
+            <label>Kontak (WhatsApp)<input id="custHp" readonly></label>
+          </div>
+          <div id="riwayat"></div>
         </div>
-        <div id="riwayat"></div>
+
+        <div class="blok">
+          <h3>2. Data servis</h3>
+          <div class="grid">
+            <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
+            <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: Samsung A12"></label>
+            <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
+            <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
+            <label>Garansi<input name="garansi" placeholder="contoh: 30 hari"></label>
+            <label class="full">Kerusakan<textarea name="kerusakan" rows="2" required></textarea></label>
+            <label class="full">Password dan pola<input name="password_pola" placeholder="contoh: 1234 atau pola huruf L"></label>
+          </div>
+        </div>
+
         <div class="error" id="formError" hidden></div>
         <div class="row">
           <button class="btn" type="submit" id="btnSimpan">Simpan</button>
@@ -505,43 +536,128 @@ async function viewServis() {
   const form = document.getElementById('formServis');
   const boxRiwayat = document.getElementById('riwayat');
   const formError = document.getElementById('formError');
+  const inPilih = document.getElementById('custPilih');
+  const boxCustBaru = document.getElementById('boxCustBaru');
+  const cbError = document.getElementById('cbError');
   let editId = null;
   let rowsDaftar = [];
+  let customers = [];
+  let custTerpilih = null;
 
+  const labelCust = (c) => `${c.nama} - ${c.no_hp}`;
+
+  /* ----- Customer ----- */
+  function isiInfo(c) {
+    custTerpilih = c || null;
+    document.getElementById('custAlamat').value = c ? (c.alamat || '') : '';
+    document.getElementById('custHp').value = c ? c.no_hp : '';
+    cekRiwayat();
+  }
+
+  function pilihCustomer(c) {
+    inPilih.value = c ? labelCust(c) : '';
+    isiInfo(c);
+  }
+
+  async function muatCustomer(pilihId) {
+    const { data, error } = await db.from('customers').select('id,nama,no_hp,alamat').order('nama');
+    if (error) {
+      formError.textContent = 'Gagal memuat daftar customer: ' + pesanError(error);
+      formError.hidden = false;
+      return;
+    }
+    customers = data || [];
+    document.getElementById('daftarCust').innerHTML =
+      customers.map((c) => `<option value="${esc(labelCust(c))}"></option>`).join('');
+    if (pilihId) pilihCustomer(customers.find((c) => c.id === pilihId) || null);
+  }
+
+  inPilih.addEventListener('input', () => {
+    const c = customers.find((x) => labelCust(x) === inPilih.value);
+    isiInfo(c || null);
+  });
+  inPilih.addEventListener('change', () => {
+    if (custTerpilih) return;
+    // Jika yang diketik cocok dengan satu nama saja, pilih otomatis
+    const kata = inPilih.value.trim().toLowerCase();
+    if (!kata) return;
+    const cocok = customers.filter((x) => x.nama.toLowerCase() === kata);
+    if (cocok.length === 1) pilihCustomer(cocok[0]);
+  });
+
+  document.getElementById('btnCustBaru').addEventListener('click', () => {
+    boxCustBaru.hidden = !boxCustBaru.hidden;
+    if (!boxCustBaru.hidden) document.getElementById('cbNama').focus();
+  });
+  document.getElementById('cbBatal').addEventListener('click', () => {
+    boxCustBaru.hidden = true;
+    cbError.hidden = true;
+  });
+
+  document.getElementById('cbSimpan').addEventListener('click', async () => {
+    cbError.hidden = true;
+    const tampilError = (m) => { cbError.textContent = m; cbError.hidden = false; };
+    const nama = document.getElementById('cbNama').value.trim();
+    const hp = rapikanHp(document.getElementById('cbHp').value);
+    const alamat = document.getElementById('cbAlamat').value.trim();
+    if (!nama) return tampilError('Nama customer wajib diisi.');
+    if (hp.length < 8) return tampilError('Nomor kontak tidak valid.');
+
+    const btn = document.getElementById('cbSimpan');
+    btn.disabled = true;
+    try {
+      const { data: ada, error: e1 } = await db.from('customers').select('id,nama').eq('no_hp', hp).maybeSingle();
+      if (e1) throw e1;
+      let id;
+      if (ada) {
+        id = ada.id;
+        toast(`Nomor ini sudah terdaftar atas nama ${ada.nama}`);
+      } else {
+        const ins = await db.from('customers').insert({ nama, no_hp: hp, alamat: alamat || null }).select('id').single();
+        if (ins.error) throw ins.error;
+        id = ins.data.id;
+        toast('Customer tersimpan');
+      }
+      await muatCustomer(id);
+      ['cbNama', 'cbHp', 'cbAlamat'].forEach((i) => { document.getElementById(i).value = ''; });
+      boxCustBaru.hidden = true;
+    } catch (err) {
+      tampilError('Gagal menyimpan customer: ' + pesanError(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ----- Form servis ----- */
   const resetForm = () => {
     editId = null;
     form.reset();
     form.tanggal_masuk.value = hariIni();
     form.biaya.value = 0;
+    isiInfo(null);
+    boxCustBaru.hidden = true;
+    cbError.hidden = true;
     document.getElementById('judulForm').textContent = 'Servis baru';
     document.getElementById('btnBatal').hidden = true;
     boxRiwayat.innerHTML = '';
     formError.hidden = true;
   };
-  resetForm();
 
-  /* Cek riwayat servis dari nomor telepon */
+  /* Riwayat servis customer yang dipilih */
   async function cekRiwayat() {
-    const hp = rapikanHp(form.no_hp.value);
-    if (hp.length < 6) { boxRiwayat.innerHTML = ''; return; }
-    const { data: cust, error } = await db.from('customers').select('id,nama').eq('no_hp', hp).maybeSingle();
-    if (error || !cust) {
-      boxRiwayat.innerHTML = hp.length >= 9 ? '<div class="riwayat muted">Customer baru, belum ada riwayat servis.</div>' : '';
-      return;
-    }
-    if (!form.nama.value.trim()) form.nama.value = cust.nama;
-    let q = db.from('servis').select('id,tanggal_masuk,tipe_hp,kerusakan,biaya')
-      .eq('customer_id', cust.id)
+    if (!custTerpilih) { boxRiwayat.innerHTML = ''; return; }
+    const c = custTerpilih;
+    const { data: riwayat } = await db.from('servis')
+      .select('id,tanggal_masuk,tipe_hp,kerusakan,biaya')
+      .eq('customer_id', c.id)
       .order('tanggal_masuk', { ascending: false }).limit(10);
-    const { data: riwayat } = await q;
+    if (!custTerpilih || custTerpilih.id !== c.id) return; // pilihan sudah berganti
     const daftar = (riwayat || []).filter((r) => r.id !== editId);
     boxRiwayat.innerHTML = daftar.length
-      ? `<div class="riwayat"><strong>Riwayat servis ${esc(cust.nama)} (${daftar.length}):</strong><ul>${daftar.map((r) =>
+      ? `<div class="riwayat"><strong>Riwayat servis ${esc(c.nama)} (${daftar.length}):</strong><ul>${daftar.map((r) =>
           `<li>${tglIndo(r.tanggal_masuk)} - ${esc(r.tipe_hp)} - ${esc(r.kerusakan)} (${rupiah(r.biaya)})</li>`).join('')}</ul></div>`
-      : `<div class="riwayat muted">${esc(cust.nama)} sudah terdaftar, belum ada servis sebelumnya.</div>`;
+      : `<div class="riwayat muted">${esc(c.nama)} belum pernah servis sebelumnya.</div>`;
   }
-  form.no_hp.addEventListener('change', cekRiwayat);
-  form.no_hp.addEventListener('blur', cekRiwayat);
 
   /* Simpan */
   form.addEventListener('submit', async (e) => {
@@ -551,24 +667,13 @@ async function viewServis() {
     btn.disabled = true;
 
     try {
-      const hp = rapikanHp(form.no_hp.value);
-      if (hp.length < 8) throw new Error('Nomor telepon tidak valid.');
-      const nama = form.nama.value.trim();
-
-      // Cari customer, buat baru bila belum ada
-      let { data: cust, error: e1 } = await db.from('customers').select('id').eq('no_hp', hp).maybeSingle();
-      if (e1) throw e1;
-      if (!cust) {
-        const ins = await db.from('customers').insert({ nama, no_hp: hp }).select('id').single();
-        if (ins.error) throw ins.error;
-        cust = ins.data;
-      }
+      if (!custTerpilih) throw new Error('Pilih customer dari daftar, atau tambah dulu lewat tombol "+ Customer baru".');
 
       const payload = {
-        customer_id: cust.id,
+        customer_id: custTerpilih.id,
         tanggal_masuk: form.tanggal_masuk.value,
-        nama_customer: nama,
-        no_hp: hp,
+        nama_customer: custTerpilih.nama,
+        no_hp: custTerpilih.no_hp,
         tipe_hp: form.tipe_hp.value.trim(),
         imei: form.imei.value.trim() || null,
         kerusakan: form.kerusakan.value.trim(),
@@ -640,17 +745,15 @@ async function viewServis() {
       if (!r) return;
       editId = r.id;
       form.tanggal_masuk.value = r.tanggal_masuk;
-      form.no_hp.value = r.no_hp;
-      form.nama.value = r.nama_customer;
       form.tipe_hp.value = r.tipe_hp;
       form.imei.value = r.imei || '';
       form.kerusakan.value = r.kerusakan;
       form.password_pola.value = r.password_pola || '';
       form.biaya.value = r.biaya;
       form.garansi.value = r.garansi || '';
+      pilihCustomer(customers.find((c) => c.id === r.customer_id) || null);
       document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
       document.getElementById('btnBatal').hidden = false;
-      cekRiwayat();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -671,6 +774,8 @@ async function viewServis() {
     timer = setTimeout(muatDaftar, 300);
   });
 
+  resetForm();
+  muatCustomer();
   muatDaftar();
 }
 
@@ -726,7 +831,7 @@ async function viewCustomerDetail(id) {
   content.innerHTML = `<p><a href="#/customer">&larr; Kembali ke daftar customer</a></p><div id="detail" class="muted">Memuat...</div>`;
 
   const [c, s] = await Promise.all([
-    db.from('customers').select('id,nama,no_hp,created_at').eq('id', id).maybeSingle(),
+    db.from('customers').select('id,nama,no_hp,alamat,created_at').eq('id', id).maybeSingle(),
     db.from('servis').select('id,tanggal_masuk,tipe_hp,imei,kerusakan,biaya')
       .eq('customer_id', id).order('tanggal_masuk', { ascending: false })
   ]);
@@ -742,6 +847,7 @@ async function viewCustomerDetail(id) {
     <h1>${esc(c.data.nama)}</h1>
     <div class="stats">
       <div class="stat"><div class="k">No. telepon</div><div class="v" style="font-size:1.05rem">${esc(c.data.no_hp)}</div></div>
+      <div class="stat"><div class="k">Alamat</div><div class="v" style="font-size:1.05rem">${esc(c.data.alamat || '-')}</div></div>
       <div class="stat"><div class="k">Jumlah servis</div><div class="v">${rows.length}</div></div>
       <div class="stat"><div class="k">Total biaya</div><div class="v">${rupiah(totalBiaya)}</div></div>
     </div>
