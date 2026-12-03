@@ -86,3 +86,18 @@ tr.klik:hover{background:#f8fafc}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;font-size:.9rem;opacity:0;pointer-events:none;transition:opacity .2s;z-index:99;max-width:90%}
 #toast.show{opacity:1}
 @media (min-width:768px){#toast{bottom:24px}}
+
+/* ---------- Submenu di bawah menu utama (laptop) ---------- */
+.grp{display:contents}
+.subnav{display:none}
+.chev{display:none}
+@media (min-width:768px){
+  .grp{display:block}
+  .grp.open .subnav{display:block}
+  .nav a .chev{display:inline;margin-left:auto;font-size:.75rem;transition:transform .2s}
+  .grp.open .chev{transform:rotate(180deg)}
+  .subnav a{padding:9px 18px 9px 52px;font-size:.88rem;font-weight:400;color:var(--muted);background:none;border-left:3px solid transparent}
+  .subnav a:hover{color:var(--brand)}
+  .subnav a.active{color:var(--brand);font-weight:600;background:#f0fdfa;border-left:3px solid var(--brand)}
+  .subtabs{display:none}
+}
