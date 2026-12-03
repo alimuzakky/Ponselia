@@ -169,6 +169,7 @@ function renderHalaman() {
   const bagian = (location.hash || '#/dashboard').replace(/^#\//, '').split('/');
   const halaman = bagian[0] || 'dashboard';
   const param = bagian[1];
+  const param2 = bagian[2];
 
   document.querySelectorAll('.nav a').forEach((a) =>
     a.classList.toggle('active', a.dataset.id === halaman));
@@ -181,8 +182,8 @@ function renderHalaman() {
 
   if (halaman === 'dashboard') return viewDashboard();
   if (halaman === 'servis') {
-    if (param === 'status') return viewServisBelumAda('status', 'Status Servis');
-    if (param === 'nota') return viewServisBelumAda('nota', 'Nota Servis');
+    if (param === 'status') return viewStatusServis();
+    if (param === 'nota') return viewNotaServis(param2);
     return viewServis();
   }
   if (halaman === 'customer') return param ? viewCustomerDetail(param) : viewCustomerList();
@@ -253,9 +254,220 @@ function subTabs(aktif) {
     `<a href="${t.href}" class="${t.id === aktif ? 'active' : ''}">${t.label}</a>`).join('')}</div>`;
 }
 
-function viewServisBelumAda(tab, judul) {
-  content.innerHTML = `<h1>Servis</h1>${subTabs(tab)}
-    <div class="card center muted"><b>${esc(judul)}</b><br>Fitur ini akan dibuat pada tahap berikutnya.</div>`;
+/* ---------- Servis > Status servis ---------- */
+function statusServis(r) {
+  if (r.tanggal_selesai) return { teks: 'Selesai', kelas: 'selesai' };
+  if (r.tanggal_proses) return { teks: 'Diproses', kelas: 'proses' };
+  return { teks: 'Menunggu', kelas: 'tunggu' };
+}
+
+async function viewStatusServis() {
+  content.innerHTML = `
+    <h1 class="noprint">Servis</h1>
+    ${subTabs('status')}
+    <div class="card">
+      <div class="filter">
+        <input id="cariStatus" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
+        <select id="filterStatus">
+          <option value="">Semua status</option>
+          <option value="tunggu">Menunggu</option>
+          <option value="proses">Diproses</option>
+          <option value="selesai">Selesai</option>
+        </select>
+      </div>
+      <div id="listStatus" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const box = document.getElementById('listStatus');
+  let rows = [];
+
+  function gambar() {
+    const kata = document.getElementById('cariStatus').value.trim().toLowerCase();
+    const filter = document.getElementById('filterStatus').value;
+    const tampil = rows.filter((r) => {
+      if (filter && statusServis(r).kelas !== filter) return false;
+      if (!kata) return true;
+      return [r.nama_customer, r.no_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata));
+    });
+
+    const sel = (r, field) => r[field]
+      ? `<input type="date" value="${esc(r[field])}" data-id="${esc(r.id)}" data-f="${field}">`
+      : `<input type="date" value="" data-id="${esc(r.id)}" data-f="${field}">
+         <button class="btn ghost small" data-hariini="${esc(r.id)}|${field}">Hari ini</button>`;
+
+    box.className = '';
+    box.innerHTML = tampil.length ? `
+      <div class="tablewrap"><table class="tbl-status">
+        <thead><tr><th>Customer</th><th>Tipe HP</th><th>Status</th><th>Masuk</th><th>Proses</th><th>Selesai</th><th></th></tr></thead>
+        <tbody>${tampil.map((r) => {
+          const st = statusServis(r);
+          return `<tr>
+            <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
+            <td>${esc(r.tipe_hp)}<br><span class="muted">${esc(r.kerusakan)}</span></td>
+            <td><span class="badge ${st.kelas}">${st.teks}</span></td>
+            <td>${tglIndo(r.tanggal_masuk)}</td>
+            <td class="tgl">${sel(r, 'tanggal_proses')}</td>
+            <td class="tgl">${sel(r, 'tanggal_selesai')}</td>
+            <td class="act"><a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a></td>
+          </tr>`;
+        }).join('')}</tbody></table></div>
+      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 200 servis terbaru. Tanggal bisa diubah langsung di kolomnya.</p>`
+      : '<p class="muted">Tidak ada servis yang cocok.</p>';
+  }
+
+  async function muat() {
+    const { data, error } = await db.from('servis')
+      .select('id,tanggal_masuk,tanggal_proses,tanggal_selesai,nama_customer,no_hp,tipe_hp,kerusakan')
+      .order('tanggal_masuk', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) return tampilkanError(box, error);
+    rows = data || [];
+    gambar();
+  }
+
+  async function simpanTanggal(id, field, nilai) {
+    const r = rows.find((x) => x.id === id);
+    if (!r) return;
+    const baru = { ...r, [field]: nilai || null };
+    if (baru.tanggal_proses && baru.tanggal_proses < baru.tanggal_masuk) {
+      toast('Tanggal proses tidak boleh sebelum tanggal masuk');
+      return gambar();
+    }
+    if (baru.tanggal_selesai && baru.tanggal_selesai < (baru.tanggal_proses || baru.tanggal_masuk)) {
+      toast('Tanggal selesai tidak boleh sebelum tanggal proses atau tanggal masuk');
+      return gambar();
+    }
+    const { error } = await db.from('servis').update({ [field]: nilai || null }).eq('id', id);
+    if (error) {
+      toast('Gagal menyimpan: ' + pesanError(error));
+      return gambar();
+    }
+    r[field] = nilai || null;
+    toast('Tersimpan');
+    gambar();
+  }
+
+  box.addEventListener('change', (e) => {
+    const inp = e.target.closest('input[data-f]');
+    if (inp) simpanTanggal(inp.dataset.id, inp.dataset.f, inp.value);
+  });
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-hariini]');
+    if (!btn) return;
+    const [id, field] = btn.dataset.hariini.split('|');
+    simpanTanggal(id, field, hariIni());
+  });
+  document.getElementById('cariStatus').addEventListener('input', gambar);
+  document.getElementById('filterStatus').addEventListener('change', gambar);
+
+  muat();
+}
+
+/* ---------- Servis > Nota servis ---------- */
+function nomorWa(hp) {
+  const n = rapikanHp(hp);
+  return n.startsWith('0') ? '62' + n.slice(1) : n;
+}
+
+async function viewNotaServis(id) {
+  if (!id) return viewPilihNota();
+
+  content.innerHTML = `
+    <h1 class="noprint">Servis</h1>
+    ${subTabs('nota')}
+    <div id="notaBox" class="muted">Memuat...</div>`;
+  const box = document.getElementById('notaBox');
+
+  const { data: r, error } = await db.from('servis')
+    .select('id,tanggal_masuk,nama_customer,no_hp,tipe_hp,kerusakan,biaya,garansi')
+    .eq('id', id).maybeSingle();
+  if (error) return tampilkanError(box, error);
+  if (!r) { box.textContent = 'Data servis tidak ditemukan.'; return; }
+
+  const toko = CONFIG.NAMA_TOKO;
+  box.className = '';
+  box.innerHTML = `
+    <p class="noprint"><a href="#/servis/nota">&larr; Pilih servis lain</a></p>
+    <div class="nota" id="nota">
+      <div class="nota-judul">NOTA SERVIS</div>
+      <table class="nota-tbl">
+        <tr><td>Nama toko</td><td>:</td><td>${esc(toko)}</td></tr>
+        <tr><td>Tanggal masuk</td><td>:</td><td>${tglIndo(r.tanggal_masuk)}</td></tr>
+        <tr><td>Nama customer</td><td>:</td><td>${esc(r.nama_customer)}</td></tr>
+        <tr><td>Nomor HP</td><td>:</td><td>${esc(r.no_hp)}</td></tr>
+        <tr><td>Tipe HP</td><td>:</td><td>${esc(r.tipe_hp)}</td></tr>
+        <tr><td>Kerusakan</td><td>:</td><td>${esc(r.kerusakan)}</td></tr>
+        <tr><td>Biaya</td><td>:</td><td><b>${rupiah(r.biaya)}</b></td></tr>
+        <tr><td>Garansi</td><td>:</td><td>${esc(r.garansi || '-')}</td></tr>
+      </table>
+      <p class="nota-foot">Terima kasih telah mempercayakan servis HP Anda kepada ${esc(toko)}.</p>
+    </div>
+    <div class="row noprint">
+      <button class="btn" id="btnCetak">🖨️ Cetak</button>
+      <button class="btn" id="btnWa" style="background:#16a34a">Kirim via WhatsApp</button>
+    </div>
+    <p class="muted noprint" style="margin-top:10px">Password dan pola HP tidak dicantumkan di nota.</p>`;
+
+  document.getElementById('btnCetak').addEventListener('click', () => window.print());
+  document.getElementById('btnWa').addEventListener('click', () => {
+    const teks = [
+      `*NOTA SERVIS - ${toko}*`,
+      '',
+      `Tanggal masuk: ${tglIndo(r.tanggal_masuk)}`,
+      `Nama customer: ${r.nama_customer}`,
+      `Nomor HP: ${r.no_hp}`,
+      `Tipe HP: ${r.tipe_hp}`,
+      `Kerusakan: ${r.kerusakan}`,
+      `Biaya: ${rupiah(r.biaya)}`,
+      `Garansi: ${r.garansi || '-'}`,
+      '',
+      `Terima kasih telah mempercayakan servis HP Anda kepada ${toko}.`
+    ].join('\n');
+    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(teks)}`, '_blank', 'noopener');
+  });
+}
+
+async function viewPilihNota() {
+  content.innerHTML = `
+    <h1 class="noprint">Servis</h1>
+    ${subTabs('nota')}
+    <div class="card">
+      <h2>Pilih servis untuk dibuatkan nota</h2>
+      <input id="cariNota" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
+      <div id="listNota" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const box = document.getElementById('listNota');
+  let rows = [];
+
+  function gambar() {
+    const kata = document.getElementById('cariNota').value.trim().toLowerCase();
+    const tampil = rows.filter((r) => !kata ||
+      [r.nama_customer, r.no_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata)));
+    box.className = '';
+    box.innerHTML = tampil.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>Tipe HP</th><th class="num">Biaya</th><th></th></tr></thead>
+        <tbody>${tampil.map((r) => `<tr>
+          <td>${tglIndo(r.tanggal_masuk)}</td>
+          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
+          <td>${esc(r.tipe_hp)}</td>
+          <td class="num">${rupiah(r.biaya)}</td>
+          <td class="act"><a class="btn small" href="#/servis/nota/${esc(r.id)}">Lihat nota</a></td>
+        </tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Tidak ada servis yang cocok.</p>';
+  }
+
+  const { data, error } = await db.from('servis')
+    .select('id,tanggal_masuk,nama_customer,no_hp,tipe_hp,biaya')
+    .order('tanggal_masuk', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return tampilkanError(box, error);
+  rows = data || [];
+  gambar();
+  document.getElementById('cariNota').addEventListener('input', gambar);
 }
 
 async function viewServis() {
@@ -272,6 +484,7 @@ async function viewServis() {
           <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: Samsung A12"></label>
           <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
           <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
+          <label>Garansi<input name="garansi" placeholder="contoh: 30 hari"></label>
           <label class="full">Kerusakan<textarea name="kerusakan" rows="2" required></textarea></label>
           <label class="full">Password dan pola<input name="password_pola" placeholder="contoh: 1234 atau pola huruf L"></label>
         </div>
@@ -360,7 +573,8 @@ async function viewServis() {
         imei: form.imei.value.trim() || null,
         kerusakan: form.kerusakan.value.trim(),
         password_pola: form.password_pola.value.trim() || null,
-        biaya: Number(form.biaya.value || 0)
+        biaya: Number(form.biaya.value || 0),
+        garansi: form.garansi.value.trim() || null
       };
 
       const res = editId
@@ -387,7 +601,7 @@ async function viewServis() {
     const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
 
     let q = db.from('servis')
-      .select('id,tanggal_masuk,nama_customer,no_hp,tipe_hp,imei,kerusakan,password_pola,biaya,customer_id')
+      .select('id,tanggal_masuk,nama_customer,no_hp,tipe_hp,imei,kerusakan,password_pola,biaya,garansi,customer_id')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(100);
@@ -408,6 +622,7 @@ async function viewServis() {
           <td>${esc(r.kerusakan)}</td>
           <td class="num">${rupiah(r.biaya)}</td>
           <td class="act">
+            <a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a>
             <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
             <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
           </td></tr>`).join('')}
@@ -432,6 +647,7 @@ async function viewServis() {
       form.kerusakan.value = r.kerusakan;
       form.password_pola.value = r.password_pola || '';
       form.biaya.value = r.biaya;
+      form.garansi.value = r.garansi || '';
       document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
       document.getElementById('btnBatal').hidden = false;
       cekRiwayat();
