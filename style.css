@@ -154,3 +154,5 @@ label.cekitem{flex-direction:row;align-items:center;gap:6px;color:var(--text);fo
 .pola-info{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f3f4f6;border-radius:8px;padding:10px 12px;max-width:420px;margin:0 auto}
 .mono{font-family:ui-monospace,Consolas,monospace;color:var(--brand)}
 .pola-mini{display:block;background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:2px}
+
+.badge.batal{background:#fee2e2;color:#991b1b}
