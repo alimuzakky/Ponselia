@@ -143,3 +143,14 @@ td.tgl .btn{margin-top:4px}
 .wajib{color:var(--danger)}
 input[readonly]{background:#f3f4f6;color:#374151}
 @media (min-width:768px){.stats{grid-template-columns:repeat(4,1fr)}}
+
+/* ---------- Kelengkapan, PIN, pola kunci ---------- */
+input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--brand)}
+.cek{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 8px}
+label.cekitem{flex-direction:row;align-items:center;gap:6px;color:var(--text);font-size:.92rem}
+.lbl{font-size:.85rem;color:var(--muted)}
+#boxPin{margin-top:6px}
+.pola-svg{display:block;width:100%;max-width:260px;aspect-ratio:1;margin:10px auto;background:#f8fafc;border:1px solid var(--line);border-radius:14px;touch-action:none;user-select:none;cursor:pointer}
+.pola-info{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f3f4f6;border-radius:8px;padding:10px 12px;max-width:420px;margin:0 auto}
+.mono{font-family:ui-monospace,Consolas,monospace;color:var(--brand)}
+.pola-mini{display:block;background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:2px}
