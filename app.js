@@ -365,6 +365,7 @@ function subTabs(aktif) {
 
 /* ---------- Servis > Status servis ---------- */
 function statusServis(r) {
+  if (r.tanggal_cancel) return { teks: 'Dibatalkan', kelas: 'batal' };
   if (r.tanggal_selesai) return { teks: 'Selesai', kelas: 'selesai' };
   if (r.tanggal_proses) return { teks: 'Diproses', kelas: 'proses' };
   return { teks: 'Menunggu', kelas: 'tunggu' };
@@ -382,6 +383,7 @@ async function viewStatusServis() {
           <option value="tunggu">Menunggu</option>
           <option value="proses">Diproses</option>
           <option value="selesai">Selesai</option>
+          <option value="batal">Dibatalkan</option>
         </select>
       </div>
       <div id="listStatus" style="margin-top:12px" class="muted">Memuat...</div>
@@ -407,7 +409,7 @@ async function viewStatusServis() {
     box.className = '';
     box.innerHTML = tampil.length ? `
       <div class="tablewrap"><table class="tbl-status">
-        <thead><tr><th>Customer</th><th>HP</th><th>Status</th><th>Masuk</th><th>Proses</th><th>Selesai</th><th></th></tr></thead>
+        <thead><tr><th>Customer</th><th>HP</th><th>Status</th><th>Masuk</th><th>Proses</th><th>Cancel</th><th>Selesai</th><th></th></tr></thead>
         <tbody>${tampil.map((r) => {
           const st = statusServis(r);
           return `<tr>
@@ -416,6 +418,7 @@ async function viewStatusServis() {
             <td><span class="badge ${st.kelas}">${st.teks}</span></td>
             <td>${tglIndo(r.tanggal_masuk)}</td>
             <td class="tgl">${sel(r, 'tanggal_proses')}</td>
+            <td class="tgl">${sel(r, 'tanggal_cancel')}</td>
             <td class="tgl">${sel(r, 'tanggal_selesai')}</td>
             <td class="act"><a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a></td>
           </tr>`;
@@ -426,7 +429,7 @@ async function viewStatusServis() {
 
   async function muat() {
     const { data, error } = await db.from('servis')
-      .select('id,tanggal_masuk,tanggal_proses,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan')
+      .select('id,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(200);
@@ -441,6 +444,14 @@ async function viewStatusServis() {
     const baru = { ...r, [field]: nilai || null };
     if (baru.tanggal_proses && baru.tanggal_proses < baru.tanggal_masuk) {
       toast('Tanggal proses tidak boleh sebelum tanggal masuk');
+      return gambar();
+    }
+    if (baru.tanggal_cancel && baru.tanggal_selesai) {
+      toast('Tanggal cancel dan tanggal selesai tidak bisa terisi bersamaan');
+      return gambar();
+    }
+    if (baru.tanggal_cancel && baru.tanggal_cancel < (baru.tanggal_proses || baru.tanggal_masuk)) {
+      toast('Tanggal cancel tidak boleh sebelum tanggal proses atau tanggal masuk');
       return gambar();
     }
     if (baru.tanggal_selesai && baru.tanggal_selesai < (baru.tanggal_proses || baru.tanggal_masuk)) {
