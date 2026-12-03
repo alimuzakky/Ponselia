@@ -1,0 +1,518 @@
+'use strict';
+
+/* =====================================================
+   Aplikasi Ponselia - servis HP
+   Tahap 1-2: Login, Dashboard, Transaksi Servis, Data Customer
+   ===================================================== */
+
+const MENU = [
+  { id: 'dashboard',  label: 'Dashboard',  icon: '📊' },
+  { id: 'servis',     label: 'Penjualan',  icon: '🛠️' },
+  { id: 'pembelian',  label: 'Pembelian',  icon: '📦' },
+  { id: 'customer',   label: 'Customer',   icon: '👥' },
+  { id: 'laporan',    label: 'Laporan',    icon: '📑' },
+  { id: 'pengaturan', label: 'Pengaturan', icon: '⚙️' }
+];
+
+const app = document.getElementById('app');
+let db = null;
+let user = null;
+let content = null;
+
+/* ---------- Helper ---------- */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+
+const tglIndo = (d) => d
+  ? new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+  : '-';
+
+function hariIni() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+// 0812-3456-789 / +62 812 3456 789 -> 08123456789
+function rapikanHp(v) {
+  let n = String(v || '').replace(/\D/g, '');
+  if (n.startsWith('62')) n = '0' + n.slice(2);
+  return n;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+function pesanError(err) {
+  if (!err) return 'Terjadi kesalahan.';
+  return err.message || String(err);
+}
+
+/* ---------- Mulai ---------- */
+function tampilkanGagalMulai(err) {
+  const pesan = (err && err.message) ? err.message : String(err);
+  app.innerHTML = `<div class="login"><div class="card"><h1>Aplikasi gagal dimulai</h1>
+    <p class="muted" style="text-align:left;word-break:break-word">${esc(pesan)}</p>
+    <p class="muted" style="text-align:left">Periksa isi <b>config.js</b> dan pastikan semua file sudah terunggah.</p></div></div>`;
+}
+
+async function mulai() {
+  if (!CONFIG.SUPABASE_URL || CONFIG.SUPABASE_URL.startsWith('ISI_') ||
+      !CONFIG.SUPABASE_ANON_KEY || CONFIG.SUPABASE_ANON_KEY.startsWith('ISI_')) {
+    app.innerHTML = `<div class="login"><div class="card"><h1>Belum dikonfigurasi</h1>
+      <p class="muted">Buka file <b>config.js</b>, lalu isi SUPABASE_URL dan SUPABASE_ANON_KEY
+      sesuai panduan.</p></div></div>`;
+    return;
+  }
+  if (!window.supabase) {
+    app.innerHTML = `<div class="login"><div class="card"><h1>Tidak ada koneksi</h1>
+      <p class="muted">Library Supabase gagal dimuat. Periksa koneksi internet lalu muat ulang halaman.</p></div></div>`;
+    return;
+  }
+  db = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+
+  const { data } = await db.auth.getSession();
+  user = data.session ? data.session.user : null;
+
+  db.auth.onAuthStateChange((_event, session) => {
+    const sebelumnya = !!user;
+    user = session ? session.user : null;
+    if (!!user !== sebelumnya) render();
+  });
+
+  window.addEventListener('hashchange', () => { if (user) renderHalaman(); });
+  render();
+}
+
+function render() {
+  if (!user) renderLogin();
+  else { renderShell(); renderHalaman(); }
+}
+
+/* ---------- Login ---------- */
+function renderLogin() {
+  app.innerHTML = `
+    <div class="login">
+      <div class="card">
+        <h1>${esc(CONFIG.NAMA_TOKO)}</h1>
+        <p class="muted">Masuk untuk melanjutkan</p>
+        <form id="formLogin">
+          <label>Username<input name="username" autocomplete="username" autocapitalize="none" required></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="btn" type="submit">Masuk</button>
+          <div class="error" id="loginError" hidden></div>
+        </form>
+      </div>
+    </div>`;
+
+  document.getElementById('formLogin').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('button');
+    const err = document.getElementById('loginError');
+    err.hidden = true;
+    btn.disabled = true;
+    btn.textContent = 'Memproses...';
+
+    const username = f.username.value.trim().toLowerCase().replace(/\s+/g, '');
+    const email = username.includes('@') ? username : `${username}@${CONFIG.EMAIL_DOMAIN}`;
+    const { error } = await db.auth.signInWithPassword({ email, password: f.password.value });
+
+    if (error) {
+      err.textContent = 'Username atau password salah.';
+      err.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'Masuk';
+    }
+    // Jika berhasil, onAuthStateChange otomatis menampilkan aplikasi
+  });
+}
+
+/* ---------- Kerangka halaman ---------- */
+function renderShell() {
+  const nama = (user.email || '').split('@')[0];
+  app.innerHTML = `
+    <div class="shell">
+      <header class="topbar">
+        <span class="brand">${esc(CONFIG.NAMA_TOKO)}</span>
+        <span class="who">👤 ${esc(nama)} <button class="btn link" id="btnKeluar">Keluar</button></span>
+      </header>
+      <nav class="nav">
+        ${MENU.map((m) => `<a href="#/${m.id}" data-id="${m.id}"><span class="ic">${m.icon}</span><span>${m.label}</span></a>`).join('')}
+      </nav>
+      <main id="content"></main>
+    </div>`;
+  content = document.getElementById('content');
+  document.getElementById('btnKeluar').addEventListener('click', async () => {
+    await db.auth.signOut();
+  });
+}
+
+function renderHalaman() {
+  const bagian = (location.hash || '#/dashboard').replace(/^#\//, '').split('/');
+  const halaman = bagian[0] || 'dashboard';
+  const param = bagian[1];
+
+  document.querySelectorAll('.nav a').forEach((a) =>
+    a.classList.toggle('active', a.dataset.id === halaman));
+  window.scrollTo(0, 0);
+
+  if (halaman === 'dashboard') return viewDashboard();
+  if (halaman === 'servis') return viewServis();
+  if (halaman === 'customer') return param ? viewCustomerDetail(param) : viewCustomerList();
+  if (halaman === 'pembelian') return viewBelumAda('Pembelian');
+  if (halaman === 'laporan') return viewBelumAda('Laporan');
+  if (halaman === 'pengaturan') return viewBelumAda('Pengaturan');
+  location.hash = '#/dashboard';
+}
+
+function viewBelumAda(judul) {
+  content.innerHTML = `<h1>${esc(judul)}</h1>
+    <div class="card center muted">Menu ini akan dibuat pada tahap berikutnya.</div>`;
+}
+
+function tampilkanError(el, err) {
+  el.innerHTML = `<div class="card"><div class="error">Gagal memuat data: ${esc(pesanError(err))}</div></div>`;
+}
+
+/* ---------- Dashboard ---------- */
+async function viewDashboard() {
+  content.innerHTML = `<h1>Dashboard</h1><div id="dash" class="muted">Memuat...</div>`;
+  const awalBulan = hariIni().slice(0, 8) + '01';
+
+  const [bulan, terbaru] = await Promise.all([
+    db.from('servis').select('tanggal_masuk,biaya').gte('tanggal_masuk', awalBulan),
+    db.from('servis').select('id,tanggal_masuk,nama_customer,tipe_hp,kerusakan,biaya')
+      .order('tanggal_masuk', { ascending: false })
+      .order('created_at', { ascending: false }).limit(5)
+  ]);
+
+  const dash = document.getElementById('dash');
+  if (bulan.error || terbaru.error) return tampilkanError(dash, bulan.error || terbaru.error);
+
+  const hari = hariIni();
+  const rowsBulan = bulan.data || [];
+  const rowsHari = rowsBulan.filter((r) => r.tanggal_masuk === hari);
+  const jumlah = (rows) => rows.reduce((t, r) => t + Number(r.biaya || 0), 0);
+
+  dash.className = '';
+  dash.innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="k">Servis masuk hari ini</div><div class="v">${rowsHari.length}</div></div>
+      <div class="stat"><div class="k">Biaya servis hari ini</div><div class="v">${rupiah(jumlah(rowsHari))}</div></div>
+      <div class="stat"><div class="k">Servis bulan ini</div><div class="v">${rowsBulan.length}</div></div>
+      <div class="stat"><div class="k">Biaya servis bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan))}</div></div>
+    </div>
+    <div class="card">
+      <h2>5 servis terakhir</h2>
+      ${(terbaru.data || []).length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>Tipe HP</th><th>Kerusakan</th><th class="num">Biaya</th></tr></thead>
+        <tbody>${terbaru.data.map((r) => `<tr>
+          <td>${tglIndo(r.tanggal_masuk)}</td><td>${esc(r.nama_customer)}</td>
+          <td>${esc(r.tipe_hp)}</td><td>${esc(r.kerusakan)}</td><td class="num">${rupiah(r.biaya)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">Belum ada transaksi servis.</p>'}
+      <div class="row"><a class="btn" href="#/servis" style="text-decoration:none">+ Servis baru</a></div>
+    </div>`;
+}
+
+/* ---------- Penjualan > Transaksi Servis ---------- */
+async function viewServis() {
+  content.innerHTML = `
+    <h1>Transaksi Servis</h1>
+    <div class="card">
+      <h2 id="judulForm">Servis baru</h2>
+      <form id="formServis" autocomplete="off">
+        <div class="grid">
+          <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
+          <label>Nomor telepon<input type="tel" name="no_hp" inputmode="tel" required placeholder="08xxxxxxxxxx"></label>
+          <label>Nama customer<input name="nama" required></label>
+          <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: Samsung A12"></label>
+          <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
+          <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
+          <label class="full">Kerusakan<textarea name="kerusakan" rows="2" required></textarea></label>
+          <label class="full">Password dan pola<input name="password_pola" placeholder="contoh: 1234 atau pola huruf L"></label>
+        </div>
+        <div id="riwayat"></div>
+        <div class="error" id="formError" hidden></div>
+        <div class="row">
+          <button class="btn" type="submit" id="btnSimpan">Simpan</button>
+          <button class="btn ghost" type="button" id="btnBatal" hidden>Batal ubah</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Daftar transaksi servis</h2>
+      <input id="cari" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
+      <div id="daftar" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const form = document.getElementById('formServis');
+  const boxRiwayat = document.getElementById('riwayat');
+  const formError = document.getElementById('formError');
+  let editId = null;
+  let rowsDaftar = [];
+
+  const resetForm = () => {
+    editId = null;
+    form.reset();
+    form.tanggal_masuk.value = hariIni();
+    form.biaya.value = 0;
+    document.getElementById('judulForm').textContent = 'Servis baru';
+    document.getElementById('btnBatal').hidden = true;
+    boxRiwayat.innerHTML = '';
+    formError.hidden = true;
+  };
+  resetForm();
+
+  /* Cek riwayat servis dari nomor telepon */
+  async function cekRiwayat() {
+    const hp = rapikanHp(form.no_hp.value);
+    if (hp.length < 6) { boxRiwayat.innerHTML = ''; return; }
+    const { data: cust, error } = await db.from('customers').select('id,nama').eq('no_hp', hp).maybeSingle();
+    if (error || !cust) {
+      boxRiwayat.innerHTML = hp.length >= 9 ? '<div class="riwayat muted">Customer baru, belum ada riwayat servis.</div>' : '';
+      return;
+    }
+    if (!form.nama.value.trim()) form.nama.value = cust.nama;
+    let q = db.from('servis').select('id,tanggal_masuk,tipe_hp,kerusakan,biaya')
+      .eq('customer_id', cust.id)
+      .order('tanggal_masuk', { ascending: false }).limit(10);
+    const { data: riwayat } = await q;
+    const daftar = (riwayat || []).filter((r) => r.id !== editId);
+    boxRiwayat.innerHTML = daftar.length
+      ? `<div class="riwayat"><strong>Riwayat servis ${esc(cust.nama)} (${daftar.length}):</strong><ul>${daftar.map((r) =>
+          `<li>${tglIndo(r.tanggal_masuk)} - ${esc(r.tipe_hp)} - ${esc(r.kerusakan)} (${rupiah(r.biaya)})</li>`).join('')}</ul></div>`
+      : `<div class="riwayat muted">${esc(cust.nama)} sudah terdaftar, belum ada servis sebelumnya.</div>`;
+  }
+  form.no_hp.addEventListener('change', cekRiwayat);
+  form.no_hp.addEventListener('blur', cekRiwayat);
+
+  /* Simpan */
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    formError.hidden = true;
+    const btn = document.getElementById('btnSimpan');
+    btn.disabled = true;
+
+    try {
+      const hp = rapikanHp(form.no_hp.value);
+      if (hp.length < 8) throw new Error('Nomor telepon tidak valid.');
+      const nama = form.nama.value.trim();
+
+      // Cari customer, buat baru bila belum ada
+      let { data: cust, error: e1 } = await db.from('customers').select('id').eq('no_hp', hp).maybeSingle();
+      if (e1) throw e1;
+      if (!cust) {
+        const ins = await db.from('customers').insert({ nama, no_hp: hp }).select('id').single();
+        if (ins.error) throw ins.error;
+        cust = ins.data;
+      }
+
+      const payload = {
+        customer_id: cust.id,
+        tanggal_masuk: form.tanggal_masuk.value,
+        nama_customer: nama,
+        no_hp: hp,
+        tipe_hp: form.tipe_hp.value.trim(),
+        imei: form.imei.value.trim() || null,
+        kerusakan: form.kerusakan.value.trim(),
+        password_pola: form.password_pola.value.trim() || null,
+        biaya: Number(form.biaya.value || 0)
+      };
+
+      const res = editId
+        ? await db.from('servis').update(payload).eq('id', editId)
+        : await db.from('servis').insert(payload);
+      if (res.error) throw res.error;
+
+      toast(editId ? 'Transaksi diperbarui' : 'Transaksi tersimpan');
+      resetForm();
+      await muatDaftar();
+    } catch (err) {
+      formError.textContent = 'Gagal menyimpan: ' + pesanError(err);
+      formError.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnBatal').addEventListener('click', resetForm);
+
+  /* Daftar */
+  async function muatDaftar() {
+    const box = document.getElementById('daftar');
+    const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
+
+    let q = db.from('servis')
+      .select('id,tanggal_masuk,nama_customer,no_hp,tipe_hp,imei,kerusakan,password_pola,biaya,customer_id')
+      .order('tanggal_masuk', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (kata) q = q.or(`nama_customer.ilike.%${kata}%,no_hp.ilike.%${kata}%,tipe_hp.ilike.%${kata}%`);
+
+    const { data, error } = await q;
+    if (error) return tampilkanError(box, error);
+    rowsDaftar = data || [];
+
+    box.className = '';
+    box.innerHTML = rowsDaftar.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>Tipe HP</th><th>Kerusakan</th><th class="num">Biaya</th><th></th></tr></thead>
+        <tbody>${rowsDaftar.map((r) => `<tr>
+          <td>${tglIndo(r.tanggal_masuk)}</td>
+          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
+          <td>${esc(r.tipe_hp)}</td>
+          <td>${esc(r.kerusakan)}</td>
+          <td class="num">${rupiah(r.biaya)}</td>
+          <td class="act">
+            <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
+            <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
+          </td></tr>`).join('')}
+        </tbody></table></div>
+      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 100 transaksi terbaru.</p>`
+      : '<p class="muted">Tidak ada transaksi servis.</p>';
+  }
+
+  document.getElementById('daftar').addEventListener('click', async (e) => {
+    const ubah = e.target.closest('[data-ubah]');
+    const hapus = e.target.closest('[data-hapus]');
+
+    if (ubah) {
+      const r = rowsDaftar.find((x) => x.id === ubah.dataset.ubah);
+      if (!r) return;
+      editId = r.id;
+      form.tanggal_masuk.value = r.tanggal_masuk;
+      form.no_hp.value = r.no_hp;
+      form.nama.value = r.nama_customer;
+      form.tipe_hp.value = r.tipe_hp;
+      form.imei.value = r.imei || '';
+      form.kerusakan.value = r.kerusakan;
+      form.password_pola.value = r.password_pola || '';
+      form.biaya.value = r.biaya;
+      document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
+      document.getElementById('btnBatal').hidden = false;
+      cekRiwayat();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    if (hapus) {
+      const r = rowsDaftar.find((x) => x.id === hapus.dataset.hapus);
+      if (!r || !confirm(`Hapus transaksi servis ${r.nama_customer} (${r.tipe_hp})?`)) return;
+      const { error } = await db.from('servis').delete().eq('id', r.id);
+      if (error) return toast('Gagal menghapus: ' + pesanError(error));
+      if (editId === r.id) resetForm();
+      toast('Transaksi dihapus');
+      muatDaftar();
+    }
+  });
+
+  let timer;
+  document.getElementById('cari').addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(muatDaftar, 300);
+  });
+
+  muatDaftar();
+}
+
+/* ---------- Data Customer ---------- */
+async function viewCustomerList() {
+  content.innerHTML = `
+    <h1>Data Customer</h1>
+    <div class="card">
+      <input id="cariCust" type="search" placeholder="Cari nama atau nomor telepon">
+      <div id="listCust" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const [c, s] = await Promise.all([
+    db.from('customers').select('id,nama,no_hp').order('nama'),
+    db.from('servis').select('customer_id,biaya').limit(5000)
+  ]);
+  const box = document.getElementById('listCust');
+  if (c.error || s.error) return tampilkanError(box, c.error || s.error);
+
+  const total = {};
+  (s.data || []).forEach((r) => {
+    const t = total[r.customer_id] || (total[r.customer_id] = { n: 0, biaya: 0 });
+    t.n += 1;
+    t.biaya += Number(r.biaya || 0);
+  });
+  const semua = c.data || [];
+
+  function gambar() {
+    const kata = document.getElementById('cariCust').value.trim().toLowerCase();
+    const rows = semua.filter((x) => !kata || x.nama.toLowerCase().includes(kata) || x.no_hp.includes(kata));
+    box.className = '';
+    box.innerHTML = rows.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Nama</th><th>No. telepon</th><th class="num">Jumlah servis</th><th class="num">Total biaya</th></tr></thead>
+        <tbody>${rows.map((x) => {
+          const t = total[x.id] || { n: 0, biaya: 0 };
+          return `<tr class="klik" data-id="${esc(x.id)}"><td>${esc(x.nama)}</td><td>${esc(x.no_hp)}</td>
+            <td class="num">${t.n}</td><td class="num">${rupiah(t.biaya)}</td></tr>`;
+        }).join('')}</tbody></table></div>
+      <p class="muted" style="margin:8px 0 0">Klik nama customer untuk melihat riwayat servis.</p>`
+      : '<p class="muted">Belum ada customer. Customer otomatis tersimpan saat membuat transaksi servis.</p>';
+  }
+  gambar();
+
+  document.getElementById('cariCust').addEventListener('input', gambar);
+  box.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-id]');
+    if (tr) location.hash = '#/customer/' + tr.dataset.id;
+  });
+}
+
+async function viewCustomerDetail(id) {
+  content.innerHTML = `<p><a href="#/customer">&larr; Kembali ke daftar customer</a></p><div id="detail" class="muted">Memuat...</div>`;
+
+  const [c, s] = await Promise.all([
+    db.from('customers').select('id,nama,no_hp,created_at').eq('id', id).maybeSingle(),
+    db.from('servis').select('id,tanggal_masuk,tipe_hp,imei,kerusakan,biaya')
+      .eq('customer_id', id).order('tanggal_masuk', { ascending: false })
+  ]);
+  const box = document.getElementById('detail');
+  if (c.error || s.error) return tampilkanError(box, c.error || s.error);
+  if (!c.data) { box.textContent = 'Customer tidak ditemukan.'; return; }
+
+  const rows = s.data || [];
+  const totalBiaya = rows.reduce((t, r) => t + Number(r.biaya || 0), 0);
+
+  box.className = '';
+  box.innerHTML = `
+    <h1>${esc(c.data.nama)}</h1>
+    <div class="stats">
+      <div class="stat"><div class="k">No. telepon</div><div class="v" style="font-size:1.05rem">${esc(c.data.no_hp)}</div></div>
+      <div class="stat"><div class="k">Jumlah servis</div><div class="v">${rows.length}</div></div>
+      <div class="stat"><div class="k">Total biaya</div><div class="v">${rupiah(totalBiaya)}</div></div>
+    </div>
+    <div class="card">
+      <h2>Riwayat servis</h2>
+      ${rows.length ? `<div class="tablewrap"><table>
+        <thead><tr><th>Tanggal masuk</th><th>Tipe HP</th><th>IMEI</th><th>Kerusakan</th><th class="num">Biaya</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr><td>${tglIndo(r.tanggal_masuk)}</td><td>${esc(r.tipe_hp)}</td>
+          <td>${esc(r.imei || '-')}</td><td>${esc(r.kerusakan)}</td><td class="num">${rupiah(r.biaya)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">Belum ada riwayat servis.</p>'}
+    </div>`;
+}
+
+(async () => {
+  try {
+    if (typeof CONFIG === 'undefined') {
+      throw new Error('File config.js tidak ditemukan di hosting. Pastikan config.js ikut diunggah.');
+    }
+    await mulai();
+  } catch (err) {
+    console.error(err);
+    tampilkanGagalMulai(err);
+  }
+})();
