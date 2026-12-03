@@ -101,3 +101,33 @@ tr.klik:hover{background:#f8fafc}
   .subnav a.active{color:var(--brand);font-weight:600;background:#f0fdfa;border-left:3px solid var(--brand)}
   .subtabs{display:none}
 }
+
+/* ---------- Status servis ---------- */
+a.btn{text-decoration:none;display:inline-block}
+.filter{display:flex;gap:10px;flex-wrap:wrap}
+.filter input{flex:1 1 220px;width:auto}
+.filter select{flex:0 0 auto;width:auto}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.75rem;font-weight:600;white-space:nowrap}
+.badge.tunggu{background:#fef3c7;color:#92400e}
+.badge.proses{background:#dbeafe;color:#1e40af}
+.badge.selesai{background:#dcfce7;color:#166534}
+td.tgl input[type=date]{width:auto;min-width:140px;padding:5px 6px;font-size:.85rem}
+td.tgl .btn{margin-top:4px}
+
+/* ---------- Nota servis ---------- */
+.nota{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;max-width:420px;margin:0 0 16px}
+.nota-judul{text-align:center;font-weight:700;font-size:1.1rem;letter-spacing:.08em;padding-bottom:10px;margin-bottom:10px;border-bottom:2px dashed #9ca3af}
+.nota-tbl{width:100%;border-collapse:collapse;font-size:.95rem}
+.nota-tbl td{border:0;padding:4px 4px;vertical-align:top}
+.nota-tbl td:first-child{width:38%;white-space:nowrap}
+.nota-tbl td:nth-child(2){width:12px}
+.nota-foot{margin:14px 0 0;padding-top:10px;border-top:2px dashed #9ca3af;text-align:center;font-size:.85rem;color:var(--muted)}
+
+@page{margin:12mm}
+@media print{
+  .topbar,.nav,.subtabs,.noprint,#toast{display:none!important}
+  .shell{display:block}
+  body{background:#fff}
+  main{padding:0;max-width:none}
+  .nota{border:0;max-width:none;margin:0;padding:0}
+}
