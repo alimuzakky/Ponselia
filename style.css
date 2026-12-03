@@ -131,3 +131,15 @@ td.tgl .btn{margin-top:4px}
   main{padding:0;max-width:none}
   .nota{border:0;max-width:none;margin:0;padding:0}
 }
+
+/* ---------- Form catat transaksi: blok customer ---------- */
+.blok{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.blok h3{margin:0 0 10px;font-size:.95rem}
+.blok-judul{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.blok-judul h3{margin:0}
+.custbaru{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;padding:12px;margin-bottom:12px}
+.btn.green{background:#16a34a}
+.btn.green:hover{background:#15803d}
+.wajib{color:var(--danger)}
+input[readonly]{background:#f3f4f6;color:#374151}
+@media (min-width:768px){.stats{grid-template-columns:repeat(4,1fr)}}
