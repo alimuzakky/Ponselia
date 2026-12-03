@@ -7,7 +7,11 @@
 
 const MENU = [
   { id: 'dashboard',  label: 'Dashboard',  icon: '📊' },
-  { id: 'servis',     label: 'Servis',     icon: '🛠️' },
+  { id: 'servis',     label: 'Servis',     icon: '🛠️', sub: [
+      { id: 'catat',  label: 'Catat transaksi', href: '#/servis' },
+      { id: 'status', label: 'Status servis',   href: '#/servis/status' },
+      { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
+  ] },
   { id: 'pembelian',  label: 'Pembelian',  icon: '📦' },
   { id: 'customer',   label: 'Customer',   icon: '👥' },
   { id: 'laporan',    label: 'Laporan',    icon: '📑' },
@@ -146,7 +150,12 @@ function renderShell() {
         <span class="who">👤 ${esc(nama)} <button class="btn link" id="btnKeluar">Keluar</button></span>
       </header>
       <nav class="nav">
-        ${MENU.map((m) => `<a href="#/${m.id}" data-id="${m.id}"><span class="ic">${m.icon}</span><span>${m.label}</span></a>`).join('')}
+        ${MENU.map((m) => {
+          const utama = `<a href="#/${m.id}" data-id="${m.id}"><span class="ic">${m.icon}</span><span>${m.label}</span>${m.sub ? '<span class="chev">▾</span>' : ''}</a>`;
+          if (!m.sub) return utama;
+          return `<div class="grp" data-id="${m.id}">${utama}<div class="subnav">${m.sub.map((s) =>
+            `<a href="${s.href}" data-sub="${s.id}">${s.label}</a>`).join('')}</div></div>`;
+        }).join('')}
       </nav>
       <main id="content"></main>
     </div>`;
@@ -163,6 +172,11 @@ function renderHalaman() {
 
   document.querySelectorAll('.nav a').forEach((a) =>
     a.classList.toggle('active', a.dataset.id === halaman));
+  const sub = halaman === 'servis' ? (param || 'catat') : null;
+  document.querySelectorAll('.grp').forEach((g) =>
+    g.classList.toggle('open', g.dataset.id === halaman));
+  document.querySelectorAll('.subnav a').forEach((a) =>
+    a.classList.toggle('active', a.dataset.sub === sub && a.closest('.grp').dataset.id === halaman));
   window.scrollTo(0, 0);
 
   if (halaman === 'dashboard') return viewDashboard();
