@@ -293,3 +293,13 @@ td.minus{color:#dc2626;font-weight:600}
 tfoot th{border-top:2px solid var(--line);font-weight:700;text-align:left;padding:10px 8px}
 tfoot th.num{text-align:right}
 tfoot th{text-transform:none;font-size:.9rem;letter-spacing:0;color:var(--text)}
+
+/* ---- Pilihan kerusakan & peringkat ---- */
+.cekgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;margin:6px 0 10px}
+.lbl-teks{display:block;font-size:.85rem;color:var(--muted)}
+.rank{display:flex;flex-direction:column;gap:10px}
+.rank-baris{display:grid;grid-template-columns:90px 1fr 130px;gap:10px;align-items:center;font-size:.9rem}
+.rank-bar{height:16px;border-radius:4px;background:var(--kosong);overflow:hidden}
+.rank-bar i{display:block;height:100%;background:var(--s1);border-radius:0 4px 4px 0}
+.rank-nilai{text-align:right}
+@media (max-width:767px){.rank-baris{grid-template-columns:70px 1fr 100px;font-size:.82rem}}
