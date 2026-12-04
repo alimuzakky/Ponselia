@@ -190,3 +190,20 @@ label.cekitem{flex-direction:row;align-items:center;gap:6px;color:var(--text);fo
 @media (min-width:640px){.info-grid{grid-template-columns:1fr 1fr}}
 .info-grid div span{display:block;font-size:.78rem;color:var(--muted)}
 .nota-kontak{text-align:center;font-size:.85rem;color:var(--muted);margin:-2px 0 8px}
+
+/* ---- Stok, sparepart, profit ---- */
+.badge.baru{background:#e0e7ff;color:#3730a3;margin-top:4px}
+:root[data-theme="dark"] .badge.baru{background:#312e81;color:#c7d2fe}
+.stok-rendah{color:#dc2626;font-weight:700}
+:root[data-theme="dark"] .stok-rendah{color:#f87171}
+.hint{font-size:.75rem;font-weight:500}
+td.plus{color:#15803d;font-weight:600}
+td.minus{color:#dc2626;font-weight:600}
+:root[data-theme="dark"] td.plus{color:#4ade80}
+:root[data-theme="dark"] td.minus{color:#f87171}
+.ringkas{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.ringkas>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+.ringkas span{display:block;font-size:.78rem;color:var(--muted)}
+.ringkas b{font-size:1.05rem}
+.tbl-item td select{width:100%}
+[hidden]{display:none !important}
