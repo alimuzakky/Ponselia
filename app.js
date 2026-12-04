@@ -24,6 +24,7 @@ const MENU = [
   { id: 'dashboard',  label: 'Dashboard',  icon: 'grid' },
   { id: 'servis',     label: 'Servis',     icon: 'wrench', sub: [
       { id: 'catat',  label: 'Catat transaksi', href: '#/servis' },
+      { id: 'daftar', label: 'Daftar transaksi', href: '#/servis/daftar' },
       { id: 'status', label: 'Status servis',   href: '#/servis/status' },
       { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
   ] },
@@ -397,7 +398,7 @@ function renderHalaman() {
   document.querySelectorAll('.nav a').forEach((a) =>
     a.classList.toggle('active', a.dataset.id === halaman));
   const grupAktif = MENU.find((m) => m.id === halaman && m.sub);
-  const sub = grupAktif ? (param || grupAktif.sub[0].id) : null;
+  const sub = grupAktif ? (halaman === 'servis' && param === 'ubah' ? 'daftar' : (param || grupAktif.sub[0].id)) : null;
   document.querySelectorAll('.grp').forEach((g) =>
     g.classList.toggle('open', g.dataset.id === halaman));
   document.querySelectorAll('.subnav a').forEach((a) =>
@@ -408,6 +409,8 @@ function renderHalaman() {
   if (halaman === 'servis') {
     if (param === 'status') return viewStatusServis();
     if (param === 'nota') return viewNotaServis(param2);
+    if (param === 'daftar') return viewServisDaftar();
+    if (param === 'ubah' && param2) return viewServis(param2);
     return viewServis();
   }
   if (halaman === 'customer') return param ? viewCustomerDetail(param) : viewCustomerList();
@@ -892,10 +895,91 @@ async function viewPilihNota() {
   document.getElementById('cariNota').addEventListener('input', gambar);
 }
 
-async function viewServis() {
+/* ---------- Servis > Daftar transaksi ---------- */
+async function viewServisDaftar() {
   content.innerHTML = `
     <h1>Servis</h1>
-    ${subTabs('catat')}
+    ${subTabs('daftar')}
+    <div class="card">
+      <h2>Daftar transaksi servis</h2>
+      <input id="cari" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
+      <div id="daftar" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+  let rowsDaftar = [];
+
+  async function muatDaftar() {
+    const box = document.getElementById('daftar');
+    const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
+
+    let q = db.from('servis')
+      .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
+      .order('tanggal_masuk', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (kata) q = q.or(`nama_customer.ilike.%${kata}%,no_hp.ilike.%${kata}%,merk_hp.ilike.%${kata}%,tipe_hp.ilike.%${kata}%`);
+
+    const { data, error } = await q;
+    if (error) return tampilkanError(box, error);
+    rowsDaftar = data || [];
+
+    box.className = '';
+    box.innerHTML = rowsDaftar.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th>Kunci</th><th class="num">Biaya</th><th class="num">Profit</th><th></th></tr></thead>
+        <tbody>${rowsDaftar.map((r) => `<tr>
+          <td>${tglIndo(r.tanggal_masuk)}</td>
+          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
+          <td>${esc(namaHp(r))}${r.tanggal_cancel ? ' <span class="badge batal">Batal</span>' : ''}</td>
+          <td>${esc(r.kerusakan)}${Array.isArray(r.sparepart) && r.sparepart.length ? `<br><span class="muted">Sparepart: ${esc(r.sparepart.map((s) => `${s.nama} x${s.qty}`).join(', '))}</span>` : ''}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}</td>
+          <td>${kunciHtml(r)}</td>
+          <td class="num">${rupiah(r.biaya)}</td>
+          <td class="num">${rupiah(r.profit)}${r.teknisi ? `<br><span class="muted">${esc(r.teknisi)}: ${rupiah(r.bagian_teknisi)}</span>` : ''}</td>
+          <td class="act">
+            <a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a>
+            <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
+            <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
+          </td></tr>`).join('')}
+        </tbody></table></div>
+      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 100 transaksi terbaru.</p>`
+      : '<p class="muted">Tidak ada transaksi servis.</p>';
+  }
+
+  document.getElementById('daftar').addEventListener('click', async (e) => {
+    const ubah = e.target.closest('[data-ubah]');
+    const hapus = e.target.closest('[data-hapus]');
+
+    if (ubah) {
+      location.hash = '#/servis/ubah/' + ubah.dataset.ubah;
+      return;
+    }
+    if (hapus) {
+      const r = rowsDaftar.find((x) => x.id === hapus.dataset.hapus);
+      if (!r || !confirm(`Hapus transaksi servis ${r.nama_customer} (${namaHp(r)})?`)) return;
+      try {
+        await sinkronMutasi('servis', r.id, []);   // stok sparepart dikembalikan
+        const { error } = await db.from('servis').delete().eq('id', r.id);
+        if (error) throw error;
+      } catch (er) {
+        return toast('Gagal menghapus: ' + pesanError(er));
+      }
+      toast('Transaksi dihapus, stok sparepart dikembalikan');
+      muatDaftar();
+    }
+  });
+
+  let timer;
+  document.getElementById('cari').addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(muatDaftar, 300);
+  });
+
+  muatDaftar();
+}
+
+async function viewServis(idUbah) {
+  content.innerHTML = `
+    <h1>Servis</h1>
+    ${subTabs(idUbah ? 'daftar' : 'catat')}
     <div class="card">
       <h2 id="judulForm">Servis baru</h2>
       <form id="formServis" autocomplete="off">
@@ -1001,11 +1085,7 @@ async function viewServis() {
         </div>
       </form>
     </div>
-    <div class="card">
-      <h2>Daftar transaksi servis</h2>
-      <input id="cari" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
-      <div id="daftar" style="margin-top:12px" class="muted">Memuat...</div>
-    </div>`;
+    `;
 
   const form = document.getElementById('formServis');
   const boxRiwayat = document.getElementById('riwayat');
@@ -1014,7 +1094,7 @@ async function viewServis() {
   const boxCustBaru = document.getElementById('boxCustBaru');
   const cbError = document.getElementById('cbError');
   let editId = null;
-  let rowsDaftar = [];
+  let editRow = null;
   let customers = [];
   let custTerpilih = null;
   let spare = [];          // [{ barang_id, qty, harga_beli }]
@@ -1221,6 +1301,7 @@ async function viewServis() {
   /* ----- Form servis ----- */
   const resetForm = () => {
     editId = null;
+    editRow = null;
     form.reset();
     form.tanggal_masuk.value = hariIni();
     form.biaya.value = 0;
@@ -1312,7 +1393,7 @@ async function viewServis() {
       payload.bagian_teknisi = hit.bagian;
 
       // Servis yang sudah dibatalkan tidak memakai stok
-      const dibatalkan = editId ? !!(rowsDaftar.find((x) => x.id === editId) || {}).tanggal_cancel : false;
+      const dibatalkan = editId ? !!(editRow && editRow.tanggal_cancel) : false;
       const keluar = {};
       if (!dibatalkan) spareBersih.forEach((s) => { keluar[s.barang_id] = (keluar[s.barang_id] || 0) + s.qty; });
 
@@ -1343,9 +1424,14 @@ async function viewServis() {
         keterangan: `Servis ${payload.nama_customer} - ${namaHp(payload)}`
       })));
 
-      toast(editId ? 'Transaksi diperbarui' : 'Transaksi tersimpan');
+      if (editId) {
+        toast('Transaksi diperbarui');
+        location.hash = '#/servis/daftar';
+        return;
+      }
+      toast('Transaksi tersimpan');
       resetForm();
-      await Promise.all([muatDaftar(), muatStokDanTeknisi()]);
+      await muatStokDanTeknisi();
     } catch (err) {
       formError.textContent = 'Gagal menyimpan: ' + pesanError(err);
       formError.hidden = false;
@@ -1354,114 +1440,55 @@ async function viewServis() {
     }
   });
 
-  document.getElementById('btnBatal').addEventListener('click', resetForm);
+  document.getElementById('btnBatal').addEventListener('click', () => { location.hash = '#/servis/daftar'; });
 
-  /* Daftar */
-  async function muatDaftar() {
-    const box = document.getElementById('daftar');
-    const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
-
-    let q = db.from('servis')
-      .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
-      .order('tanggal_masuk', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(100);
-    if (kata) q = q.or(`nama_customer.ilike.%${kata}%,no_hp.ilike.%${kata}%,merk_hp.ilike.%${kata}%,tipe_hp.ilike.%${kata}%`);
-
-    const { data, error } = await q;
-    if (error) return tampilkanError(box, error);
-    rowsDaftar = data || [];
-
-    box.className = '';
-    box.innerHTML = rowsDaftar.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th>Kunci</th><th class="num">Biaya</th><th class="num">Profit</th><th></th></tr></thead>
-        <tbody>${rowsDaftar.map((r) => `<tr>
-          <td>${tglIndo(r.tanggal_masuk)}</td>
-          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
-          <td>${esc(namaHp(r))}${r.tanggal_cancel ? ' <span class="badge batal">Batal</span>' : ''}</td>
-          <td>${esc(r.kerusakan)}${Array.isArray(r.sparepart) && r.sparepart.length ? `<br><span class="muted">Sparepart: ${esc(r.sparepart.map((s) => `${s.nama} x${s.qty}`).join(', '))}</span>` : ''}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}</td>
-          <td>${kunciHtml(r)}</td>
-          <td class="num">${rupiah(r.biaya)}</td>
-          <td class="num">${rupiah(r.profit)}${r.teknisi ? `<br><span class="muted">${esc(r.teknisi)}: ${rupiah(r.bagian_teknisi)}</span>` : ''}</td>
-          <td class="act">
-            <a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a>
-            <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
-            <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
-          </td></tr>`).join('')}
-        </tbody></table></div>
-      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 100 transaksi terbaru.</p>`
-      : '<p class="muted">Tidak ada transaksi servis.</p>';
+  /* Mode ubah: isi form dari transaksi yang dipilih di Daftar transaksi */
+  async function bukaUbah(id) {
+    const { data: r, error } = await db.from('servis').select('*').eq('id', id).maybeSingle();
+    if (error || !r) {
+      formError.textContent = error ? 'Gagal memuat transaksi: ' + pesanError(error) : 'Transaksi tidak ditemukan.';
+      formError.hidden = false;
+      return;
+    }
+    editId = r.id;
+    editRow = r;
+    form.tanggal_masuk.value = r.tanggal_masuk;
+    form.merk_hp.value = r.merk_hp || '';
+    form.tipe_hp.value = r.tipe_hp;
+    form.imei.value = r.imei || '';
+    form.kerusakan.value = r.kerusakan;
+    isiKelengkapan(r.kelengkapan);
+    if (r.jenis_kunci === 'pola' && r.password_pola) {
+      form.jenis_kunci.value = 'pola';
+      form.pin.value = '';
+      pola.set(String(r.password_pola).split('-').map(Number));
+    } else {
+      form.jenis_kunci.value = 'pin';
+      form.pin.value = r.password_pola || '';
+      pola.reset();
+    }
+    tampilKunci();
+    form.biaya.value = r.biaya;
+    form.garansi.value = r.garansi || '';
+    form.ongkir.value = r.ongkir || 0;
+    spare = (Array.isArray(r.sparepart) ? r.sparepart : []).map((s) => ({
+      barang_id: s.barang_id, qty: s.qty, harga_beli: Number(s.harga_beli || 0)
+    }));
+    hppManual = Number(r.hpp || 0) !== hppOtomatis();
+    opsiTeknisi(r.teknisi || '', r.teknisi, r.persen_teknisi);
+    gambarSpare();
+    form.hpp.value = r.hpp || 0;
+    hitungProfit();
+    pilihCustomer(customers.find((c) => c.id === r.customer_id) || null);
+    document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
+    document.getElementById('btnBatal').hidden = false;
   }
 
-  document.getElementById('daftar').addEventListener('click', async (e) => {
-    const ubah = e.target.closest('[data-ubah]');
-    const hapus = e.target.closest('[data-hapus]');
-
-    if (ubah) {
-      const r = rowsDaftar.find((x) => x.id === ubah.dataset.ubah);
-      if (!r) return;
-      editId = r.id;
-      form.tanggal_masuk.value = r.tanggal_masuk;
-      form.merk_hp.value = r.merk_hp || '';
-      form.tipe_hp.value = r.tipe_hp;
-      form.imei.value = r.imei || '';
-      form.kerusakan.value = r.kerusakan;
-      isiKelengkapan(r.kelengkapan);
-      if (r.jenis_kunci === 'pola' && r.password_pola) {
-        form.jenis_kunci.value = 'pola';
-        form.pin.value = '';
-        pola.set(String(r.password_pola).split('-').map(Number));
-      } else {
-        form.jenis_kunci.value = 'pin';
-        form.pin.value = r.password_pola || '';
-        pola.reset();
-      }
-      tampilKunci();
-      form.biaya.value = r.biaya;
-      form.garansi.value = r.garansi || '';
-      form.ongkir.value = r.ongkir || 0;
-      spare = (Array.isArray(r.sparepart) ? r.sparepart : []).map((s) => ({
-        barang_id: s.barang_id, qty: s.qty, harga_beli: Number(s.harga_beli || 0)
-      }));
-      hppManual = Number(r.hpp || 0) !== hppOtomatis();
-      opsiTeknisi(r.teknisi || '', r.teknisi, r.persen_teknisi);
-      gambarSpare();
-      form.hpp.value = r.hpp || 0;
-      hitungProfit();
-      pilihCustomer(customers.find((c) => c.id === r.customer_id) || null);
-      document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
-      document.getElementById('btnBatal').hidden = false;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    if (hapus) {
-      const r = rowsDaftar.find((x) => x.id === hapus.dataset.hapus);
-      if (!r || !confirm(`Hapus transaksi servis ${r.nama_customer} (${namaHp(r)})?`)) return;
-      try {
-        await sinkronMutasi('servis', r.id, []);   // stok sparepart dikembalikan
-        const { error } = await db.from('servis').delete().eq('id', r.id);
-        if (error) throw error;
-      } catch (er) {
-        return toast('Gagal menghapus: ' + pesanError(er));
-      }
-      if (editId === r.id) resetForm();
-      toast('Transaksi dihapus, stok sparepart dikembalikan');
-      muatDaftar();
-      muatStokDanTeknisi();
-    }
-  });
-
-  let timer;
-  document.getElementById('cari').addEventListener('input', () => {
-    clearTimeout(timer);
-    timer = setTimeout(muatDaftar, 300);
-  });
-
-  resetForm();
-  muatCustomer();
-  muatDaftar();
-  muatStokDanTeknisi();
+  (async () => {
+    resetForm();
+    await Promise.all([muatCustomer(), muatStokDanTeknisi()]);
+    if (idUbah) await bukaUbah(idUbah);
+  })();
 }
 
 /* ---------- Data Customer ---------- */
