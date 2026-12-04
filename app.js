@@ -13,6 +13,11 @@ const MENU = [
       { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
   ] },
   { id: 'pembelian',  label: 'Pembelian',  icon: '📦' },
+  { id: 'stok',       label: 'Stok',       icon: '🗃️', sub: [
+      { id: 'daftar',      label: 'Daftar barang',     href: '#/stok' },
+      { id: 'riwayat',     label: 'Riwayat stok',      href: '#/stok/riwayat' },
+      { id: 'penyesuaian', label: 'Penyesuaian stok',  href: '#/stok/penyesuaian' }
+  ] },
   { id: 'customer',   label: 'Customer',   icon: '👥' },
   { id: 'laporan',    label: 'Laporan',    icon: '📑' },
   { id: 'pengaturan', label: 'Pengaturan', icon: '⚙️', sub: [
@@ -312,6 +317,11 @@ function renderHalaman() {
     if (param === 'lihat' && param2) return viewPembelianLihat(param2);
     return viewPembelianList();
   }
+  if (halaman === 'stok') {
+    if (param === 'riwayat') return viewStokRiwayat();
+    if (param === 'penyesuaian') return viewStokPenyesuaian();
+    return viewStokDaftar();
+  }
   if (halaman === 'laporan') return viewBelumAda('Laporan');
   if (halaman === 'pengaturan') {
     if (param === 'tampilan') return viewTampilan();
@@ -336,37 +346,58 @@ async function viewDashboard() {
   content.innerHTML = `<h1>Dashboard</h1><div id="dash" class="muted">Memuat...</div>`;
   const awalBulan = hariIni().slice(0, 8) + '01';
 
-  const [bulan, terbaru] = await Promise.all([
-    db.from('servis').select('tanggal_masuk,biaya').gte('tanggal_masuk', awalBulan),
-    db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya')
+  const [bulan, terbaru, barang] = await Promise.all([
+    db.from('servis').select('tanggal_masuk,biaya,profit,tanggal_cancel').gte('tanggal_masuk', awalBulan),
+    db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,profit,tanggal_cancel')
       .order('tanggal_masuk', { ascending: false })
-      .order('created_at', { ascending: false }).limit(5)
+      .order('created_at', { ascending: false }).limit(5),
+    db.from('barang').select('id,nama,satuan,stok,stok_min').eq('aktif', true)
   ]);
 
   const dash = document.getElementById('dash');
   if (bulan.error || terbaru.error) return tampilkanError(dash, bulan.error || terbaru.error);
 
   const hari = hariIni();
-  const rowsBulan = bulan.data || [];
+  // Servis yang dibatalkan tidak dihitung sebagai pemasukan
+  const rowsBulan = (bulan.data || []).filter((r) => !r.tanggal_cancel);
   const rowsHari = rowsBulan.filter((r) => r.tanggal_masuk === hari);
-  const jumlah = (rows) => rows.reduce((t, r) => t + Number(r.biaya || 0), 0);
+  const jumlah = (rows, f) => rows.reduce((t, r) => t + Number(r[f] || 0), 0);
+  const menipis = barang.error ? [] : (barang.data || []).filter(stokRendah)
+    .sort((a, b) => Number(a.stok) - Number(b.stok));
 
   dash.className = '';
   dash.innerHTML = `
     <div class="stats">
       <div class="stat"><div class="k">Servis masuk hari ini</div><div class="v">${rowsHari.length}</div></div>
-      <div class="stat"><div class="k">Biaya servis hari ini</div><div class="v">${rupiah(jumlah(rowsHari))}</div></div>
+      <div class="stat"><div class="k">Biaya servis hari ini</div><div class="v">${rupiah(jumlah(rowsHari, 'biaya'))}</div></div>
       <div class="stat"><div class="k">Servis bulan ini</div><div class="v">${rowsBulan.length}</div></div>
-      <div class="stat"><div class="k">Biaya servis bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan))}</div></div>
+      <div class="stat"><div class="k">Biaya servis bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan, 'biaya'))}</div></div>
     </div>
+    <div class="stats">
+      <div class="stat"><div class="k">Profit hari ini</div><div class="v">${rupiah(jumlah(rowsHari, 'profit'))}</div></div>
+      <div class="stat"><div class="k">Profit bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan, 'profit'))}</div></div>
+      <div class="stat"><div class="k">Stok hampir habis</div><div class="v ${menipis.length ? 'stok-rendah' : ''}">${menipis.length} barang</div></div>
+    </div>
+    ${menipis.length ? `
+    <div class="card">
+      <h2>Stok hampir habis</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Barang</th><th class="num">Stok</th><th class="num">Minimum</th></tr></thead>
+        <tbody>${menipis.slice(0, 8).map((b) => `<tr><td>${esc(b.nama)}</td>
+          <td class="num stok-rendah">${Number(b.stok)} ${esc(b.satuan)}</td><td class="num">${Number(b.stok_min)}</td></tr>`).join('')}
+        </tbody></table></div>
+      <div class="row"><a class="btn ghost small" href="#/stok">Lihat daftar stok</a>
+        <a class="btn small" href="#/pembelian/baru">+ Pembelian</a></div>
+    </div>` : ''}
     <div class="card">
       <h2>5 servis terakhir</h2>
       ${(terbaru.data || []).length ? `
       <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th class="num">Biaya</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th class="num">Biaya</th><th class="num">Profit</th></tr></thead>
         <tbody>${terbaru.data.map((r) => `<tr>
           <td>${tglIndo(r.tanggal_masuk)}</td><td>${esc(r.nama_customer)}</td>
-          <td>${esc(namaHp(r))}</td><td>${esc(r.kerusakan)}</td><td class="num">${rupiah(r.biaya)}</td></tr>`).join('')}
+          <td>${esc(namaHp(r))}${r.tanggal_cancel ? ' <span class="badge batal">Batal</span>' : ''}</td>
+          <td>${esc(r.kerusakan)}</td><td class="num">${rupiah(r.biaya)}</td><td class="num">${rupiah(r.profit)}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">Belum ada transaksi servis.</p>'}
       <div class="row"><a class="btn" href="#/servis" style="text-decoration:none">+ Servis baru</a></div>
     </div>`;
@@ -445,7 +476,7 @@ async function viewStatusServis() {
 
   async function muat() {
     const { data, error } = await db.from('servis')
-      .select('id,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan')
+      .select('id,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,sparepart')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(200);
@@ -474,12 +505,36 @@ async function viewStatusServis() {
       toast('Tanggal selesai tidak boleh sebelum tanggal proses atau tanggal masuk');
       return gambar();
     }
+    // Pembatalan mengembalikan stok sparepart; batal pembatalan memakainya lagi
+    const berubahCancel = field === 'tanggal_cancel' && !!r.tanggal_cancel !== !!nilai;
+    const spareServis = Array.isArray(r.sparepart) ? r.sparepart : [];
+    if (berubahCancel && !nilai && spareServis.length) {
+      const butuh = {};
+      spareServis.forEach((s) => { butuh[s.barang_id] = -(Number(s.qty) || 0) + (butuh[s.barang_id] || 0); });
+      let kurang = [];
+      try { kurang = yangAkanMinus(await muatBarang(false), butuh); } catch (er) { /* abaikan, simpan tetap lanjut */ }
+      if (kurang.length && !confirm('Stok tidak cukup untuk:\n- ' + kurang.join('\n- ') + '\n\nTetap batalkan pembatalan servis ini?')) return gambar();
+    }
     const { error } = await db.from('servis').update({ [field]: nilai || null }).eq('id', id);
     if (error) {
       toast('Gagal menyimpan: ' + pesanError(error));
       return gambar();
     }
     r[field] = nilai || null;
+    if (berubahCancel) {
+      try {
+        const keluar = {};
+        if (!nilai) spareServis.forEach((s) => { keluar[s.barang_id] = (keluar[s.barang_id] || 0) + (Number(s.qty) || 0); });
+        await sinkronMutasi('servis', id, Object.entries(keluar).map(([bid, q]) => ({
+          tanggal: r.tanggal_masuk, barang_id: bid, jenis: 'servis', qty: -q,
+          keterangan: `Servis ${r.nama_customer} - ${namaHp(r)}`
+        })));
+        toast(nilai ? 'Tersimpan, stok sparepart dikembalikan' : 'Tersimpan, stok sparepart dipakai lagi');
+      } catch (er) {
+        toast('Tanggal tersimpan, tetapi stok gagal diperbarui: ' + pesanError(er));
+      }
+      return gambar();
+    }
     toast('Tersimpan');
     gambar();
   }
@@ -687,10 +742,28 @@ async function viewServis() {
         </div>
 
         <div class="blok">
-          <h3>4. Biaya dan garansi <span class="muted" style="font-weight:400">(boleh diisi nanti lewat Ubah)</span></h3>
+          <div class="blok-judul">
+            <h3>4. Sparepart yang dipakai <span class="muted" style="font-weight:400">(stok berkurang otomatis)</span></h3>
+            <button class="btn ghost small" type="button" id="btnTambahSpare">+ Tambah sparepart</button>
+          </div>
+          <div id="boxSpare"></div>
+          <p class="hint muted" id="infoSpare" style="margin:6px 0 0"></p>
+        </div>
+
+        <div class="blok">
+          <h3>5. Biaya, HPP, dan profit <span class="muted" style="font-weight:400">(boleh diisi nanti lewat Ubah)</span></h3>
           <div class="grid">
             <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
             <label>Garansi<input name="garansi" placeholder="contoh: 30 hari"></label>
+            <label>HPP servis (Rp)<input type="number" name="hpp" min="0" step="500" inputmode="numeric" value="0"></label>
+            <label>Ongkir servis (Rp)<input type="number" name="ongkir" min="0" step="500" inputmode="numeric" value="0"></label>
+            <label class="full">Teknisi<select name="teknisi"></select></label>
+          </div>
+          <p class="hint muted" style="margin:6px 0 0">HPP terisi otomatis dari harga beli sparepart. Boleh diubah manual; <a href="#" id="hppOtomatis">pakai hitungan otomatis lagi</a>. Ongkir dianggap biaya yang ditanggung toko.</p>
+          <div class="ringkas">
+            <div><span>Profit (biaya - HPP - ongkir)</span><b id="rgProfit">Rp 0</b></div>
+            <div><span id="rgPersenLabel">Bagian teknisi</span><b id="rgBagian">Rp 0</b></div>
+            <div><span>Laba toko</span><b id="rgLaba">Rp 0</b></div>
           </div>
         </div>
 
@@ -717,6 +790,92 @@ async function viewServis() {
   let rowsDaftar = [];
   let customers = [];
   let custTerpilih = null;
+  let spare = [];          // [{ barang_id, qty, harga_beli }]
+  let barangServis = [];
+  let teknisiList = [];
+  let hppManual = false;
+
+  /* ----- Sparepart, HPP, profit ----- */
+  const hppOtomatis = () => spare.reduce((t, s) => t + (s.barang_id ? Number(s.qty || 0) * Number(s.harga_beli || 0) : 0), 0);
+  const persenTerpilih = () => {
+    const t = teknisiList.find((x) => x.nama === form.teknisi.value);
+    return t ? Number(t.persen) : 0;
+  };
+  function hitungProfit() {
+    if (!hppManual) form.hpp.value = hppOtomatis();
+    const profit = Number(form.biaya.value || 0) - Number(form.hpp.value || 0) - Number(form.ongkir.value || 0);
+    const persen = persenTerpilih();
+    const bagian = Math.round(Math.max(0, profit) * persen / 100);
+    document.getElementById('rgProfit').textContent = rupiah(profit);
+    document.getElementById('rgPersenLabel').textContent = `Bagian teknisi (${persen}%)`;
+    document.getElementById('rgBagian').textContent = rupiah(bagian);
+    document.getElementById('rgLaba').textContent = rupiah(profit - bagian);
+    return { profit, persen, bagian };
+  }
+  function opsiTeknisi(pilih, snapNama, snapPersen) {
+    const daftar = [...teknisiList];
+    if (snapNama && !daftar.some((x) => x.nama === snapNama)) daftar.push({ nama: snapNama, persen: snapPersen });
+    form.teknisi.innerHTML = '<option value="">Tanpa teknisi (0%)</option>' +
+      daftar.map((x) => `<option value="${esc(x.nama)}">${esc(x.nama)} (${Number(x.persen)}%)</option>`).join('');
+    form.teknisi.value = pilih || '';
+  }
+  function gambarSpare() {
+    const boxS = document.getElementById('boxSpare');
+    const dipakai = new Set(spare.map((s) => s.barang_id));
+    const opsi = barangServis.filter((b) => b.aktif || dipakai.has(b.id));
+    boxS.innerHTML = spare.length ? `<div class="tablewrap"><table class="tbl-item">
+      <thead><tr><th>Barang</th><th>Qty</th><th class="num">Harga beli</th><th></th></tr></thead>
+      <tbody>${spare.map((s, i) => `<tr data-i="${i}">
+        <td><select data-f="barang_id"><option value="">- pilih barang -</option>${opsi.map((b) =>
+          `<option value="${esc(b.id)}" ${b.id === s.barang_id ? 'selected' : ''}>${esc(b.nama)} (stok ${Number(b.stok)})</option>`).join('')}</select></td>
+        <td><input data-f="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(s.qty)}"></td>
+        <td class="num">${rupiah(s.harga_beli || 0)}</td>
+        <td><button type="button" class="btn danger small" data-hapus-spare="${i}" title="Hapus baris">✕</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted" style="margin:0">Belum ada sparepart. Klik "+ Tambah sparepart" bila servis memakai barang dari stok.</p>';
+    document.getElementById('infoSpare').textContent = barangServis.length ? '' : 'Belum ada barang di stok. Isi dulu lewat menu Pembelian atau Stok > Daftar barang.';
+    hitungProfit();
+  }
+  document.getElementById('btnTambahSpare').addEventListener('click', () => {
+    spare.push({ barang_id: '', qty: 1, harga_beli: 0 });
+    gambarSpare();
+  });
+  document.getElementById('boxSpare').addEventListener('change', (e) => {
+    const tr = e.target.closest('tr[data-i]');
+    if (!tr || e.target.dataset.f !== 'barang_id') return;
+    const s = spare[Number(tr.dataset.i)];
+    s.barang_id = e.target.value;
+    const b = barangServis.find((x) => x.id === s.barang_id);
+    s.harga_beli = b ? Number(b.harga_beli) : 0;
+    gambarSpare();
+  });
+  document.getElementById('boxSpare').addEventListener('input', (e) => {
+    const tr = e.target.closest('tr[data-i]');
+    if (!tr || e.target.dataset.f !== 'qty') return;
+    spare[Number(tr.dataset.i)].qty = e.target.value;
+    hitungProfit();
+  });
+  document.getElementById('boxSpare').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-hapus-spare]');
+    if (!b) return;
+    spare.splice(Number(b.dataset.hapusSpare), 1);
+    gambarSpare();
+  });
+  form.hpp.addEventListener('input', () => { hppManual = true; hitungProfit(); });
+  form.biaya.addEventListener('input', hitungProfit);
+  form.ongkir.addEventListener('input', hitungProfit);
+  form.teknisi.addEventListener('change', hitungProfit);
+  document.getElementById('hppOtomatis').addEventListener('click', (e) => {
+    e.preventDefault();
+    hppManual = false;
+    hitungProfit();
+  });
+  async function muatStokDanTeknisi() {
+    try { barangServis = await muatBarang(false); } catch (er) { barangServis = []; }
+    const tk = await db.from('persentase_teknisi').select('nama,persen').order('nama');
+    teknisiList = tk.error ? [] : (tk.data || []);
+    opsiTeknisi(form.teknisi.value);
+    gambarSpare();
+  }
 
   /* ----- Kelengkapan ----- */
   const kotakKelengkapan = () => [...form.querySelectorAll('input[name="kelengkapan"]')];
@@ -838,6 +997,12 @@ async function viewServis() {
     form.reset();
     form.tanggal_masuk.value = hariIni();
     form.biaya.value = 0;
+    form.hpp.value = 0;
+    form.ongkir.value = 0;
+    spare = [];
+    hppManual = false;
+    opsiTeknisi('');
+    gambarSpare();
     pola.reset();
     tampilKunci();
     isiInfo(null);
@@ -901,14 +1066,59 @@ async function viewServis() {
         garansi: form.garansi.value.trim() || null
       };
 
-      const res = editId
-        ? await db.from('servis').update(payload).eq('id', editId)
-        : await db.from('servis').insert(payload);
-      if (res.error) throw res.error;
+      // Sparepart, HPP, profit
+      const spareBersih = spare.filter((s) => s.barang_id).map((s) => ({
+        barang_id: s.barang_id,
+        nama: (barangServis.find((b) => b.id === s.barang_id) || {}).nama || '',
+        qty: Number(s.qty),
+        harga_beli: Number(s.harga_beli || 0)
+      }));
+      if (spareBersih.some((s) => !Number.isInteger(s.qty) || s.qty < 1)) throw new Error('Jumlah sparepart harus bilangan bulat minimal 1.');
+      if (spare.some((s) => !s.barang_id)) throw new Error('Ada baris sparepart yang belum memilih barang. Pilih barangnya atau hapus barisnya.');
+      const hit = hitungProfit();
+      payload.sparepart = spareBersih;
+      payload.hpp = Number(form.hpp.value || 0);
+      payload.ongkir = Number(form.ongkir.value || 0);
+      payload.profit = hit.profit;
+      payload.teknisi = form.teknisi.value || null;
+      payload.persen_teknisi = hit.persen;
+      payload.bagian_teknisi = hit.bagian;
+
+      // Servis yang sudah dibatalkan tidak memakai stok
+      const dibatalkan = editId ? !!(rowsDaftar.find((x) => x.id === editId) || {}).tanggal_cancel : false;
+      const keluar = {};
+      if (!dibatalkan) spareBersih.forEach((s) => { keluar[s.barang_id] = (keluar[s.barang_id] || 0) + s.qty; });
+
+      const stokSekarang = await muatBarang(false);
+      const lama = editId ? await mutasiRef('servis', editId) : { peta: {} };
+      const delta = {};
+      Object.keys({ ...keluar, ...lama.peta }).forEach((bid) => { delta[bid] = -(keluar[bid] || 0) - (lama.peta[bid] || 0); });
+      const kurang = yangAkanMinus(stokSekarang, delta);
+      if (kurang.length && !confirm('Stok tidak cukup untuk:\n- ' + kurang.join('\n- ') + '\n\nTetap simpan transaksi?')) {
+        btn.disabled = false;
+        return;
+      }
+
+      let sid = editId;
+      if (editId) {
+        const res = await db.from('servis').update(payload).eq('id', editId);
+        if (res.error) throw res.error;
+      } else {
+        const res = await db.from('servis').insert(payload).select('id').single();
+        if (res.error) throw res.error;
+        sid = res.data.id;
+      }
+      await sinkronMutasi('servis', sid, Object.entries(keluar).map(([bid, q]) => ({
+        tanggal: payload.tanggal_masuk,
+        barang_id: bid,
+        jenis: 'servis',
+        qty: -q,
+        keterangan: `Servis ${payload.nama_customer} - ${namaHp(payload)}`
+      })));
 
       toast(editId ? 'Transaksi diperbarui' : 'Transaksi tersimpan');
       resetForm();
-      await muatDaftar();
+      await Promise.all([muatDaftar(), muatStokDanTeknisi()]);
     } catch (err) {
       formError.textContent = 'Gagal menyimpan: ' + pesanError(err);
       formError.hidden = false;
@@ -925,7 +1135,7 @@ async function viewServis() {
     const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
 
     let q = db.from('servis')
-      .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id')
+      .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(100);
@@ -938,14 +1148,15 @@ async function viewServis() {
     box.className = '';
     box.innerHTML = rowsDaftar.length ? `
       <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th>Kunci</th><th class="num">Biaya</th><th></th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th>Kunci</th><th class="num">Biaya</th><th class="num">Profit</th><th></th></tr></thead>
         <tbody>${rowsDaftar.map((r) => `<tr>
           <td>${tglIndo(r.tanggal_masuk)}</td>
           <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
-          <td>${esc(namaHp(r))}</td>
-          <td>${esc(r.kerusakan)}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}</td>
+          <td>${esc(namaHp(r))}${r.tanggal_cancel ? ' <span class="badge batal">Batal</span>' : ''}</td>
+          <td>${esc(r.kerusakan)}${Array.isArray(r.sparepart) && r.sparepart.length ? `<br><span class="muted">Sparepart: ${esc(r.sparepart.map((s) => `${s.nama} x${s.qty}`).join(', '))}</span>` : ''}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}</td>
           <td>${kunciHtml(r)}</td>
           <td class="num">${rupiah(r.biaya)}</td>
+          <td class="num">${rupiah(r.profit)}${r.teknisi ? `<br><span class="muted">${esc(r.teknisi)}: ${rupiah(r.bagian_teknisi)}</span>` : ''}</td>
           <td class="act">
             <a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a>
             <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
@@ -982,6 +1193,15 @@ async function viewServis() {
       tampilKunci();
       form.biaya.value = r.biaya;
       form.garansi.value = r.garansi || '';
+      form.ongkir.value = r.ongkir || 0;
+      spare = (Array.isArray(r.sparepart) ? r.sparepart : []).map((s) => ({
+        barang_id: s.barang_id, qty: s.qty, harga_beli: Number(s.harga_beli || 0)
+      }));
+      hppManual = Number(r.hpp || 0) !== hppOtomatis();
+      opsiTeknisi(r.teknisi || '', r.teknisi, r.persen_teknisi);
+      gambarSpare();
+      form.hpp.value = r.hpp || 0;
+      hitungProfit();
       pilihCustomer(customers.find((c) => c.id === r.customer_id) || null);
       document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
       document.getElementById('btnBatal').hidden = false;
@@ -991,11 +1211,17 @@ async function viewServis() {
     if (hapus) {
       const r = rowsDaftar.find((x) => x.id === hapus.dataset.hapus);
       if (!r || !confirm(`Hapus transaksi servis ${r.nama_customer} (${namaHp(r)})?`)) return;
-      const { error } = await db.from('servis').delete().eq('id', r.id);
-      if (error) return toast('Gagal menghapus: ' + pesanError(error));
+      try {
+        await sinkronMutasi('servis', r.id, []);   // stok sparepart dikembalikan
+        const { error } = await db.from('servis').delete().eq('id', r.id);
+        if (error) throw error;
+      } catch (er) {
+        return toast('Gagal menghapus: ' + pesanError(er));
+      }
       if (editId === r.id) resetForm();
-      toast('Transaksi dihapus');
+      toast('Transaksi dihapus, stok sparepart dikembalikan');
       muatDaftar();
+      muatStokDanTeknisi();
     }
   });
 
@@ -1008,6 +1234,7 @@ async function viewServis() {
   resetForm();
   muatCustomer();
   muatDaftar();
+  muatStokDanTeknisi();
 }
 
 /* ---------- Data Customer ---------- */
@@ -1527,10 +1754,22 @@ async function viewPembelianList() {
     if (!hapus) return;
     const r = rows.find((x) => x.id === hapus.dataset.hapus);
     if (!r || !confirm(`Hapus pembelian ${r.no_pembelian} dari ${r.supplier}?`)) return;
-    const { error } = await db.from('pembelian').delete().eq('id', r.id);
-    if (error) return toast('Gagal menghapus: ' + pesanError(error));
-    toast('Pembelian dihapus');
-    muat();
+    try {
+      const lama = await mutasiRef('pembelian', r.id);
+      if (lama.ada) {
+        const delta = {};
+        Object.entries(lama.peta).forEach(([bid, q]) => { delta[bid] = -q; });
+        const minus = yangAkanMinus(await muatBarang(false), delta);
+        if (minus.length && !confirm('Stok akan menjadi minus untuk:\n- ' + minus.join('\n- ') + '\n\nTetap hapus pembelian ini?')) return;
+        await sinkronMutasi('pembelian', r.id, []);
+      }
+      const { error } = await db.from('pembelian').delete().eq('id', r.id);
+      if (error) throw error;
+      toast(lama.ada ? 'Pembelian dihapus, stok dikembalikan' : 'Pembelian dihapus');
+      muat();
+    } catch (er) {
+      toast('Gagal menghapus: ' + pesanError(er));
+    }
   });
   document.getElementById('cariBeli').addEventListener('input', gambar);
   muat();
@@ -1586,6 +1825,8 @@ async function viewPembelianForm(id) {
     if (!res.data) { box.textContent = 'Data pembelian tidak ditemukan.'; return; }
     data = res.data;
   }
+  let barang = [];
+  try { barang = await muatBarang(false); } catch (e) { return tampilkanError(box, e); }
   const sup = await db.from('pembelian').select('supplier').limit(500);
   const daftarSupplier = [...new Set((sup.data || []).map((x) => x.supplier).filter(Boolean))].sort();
 
@@ -1594,7 +1835,7 @@ async function viewPembelianForm(id) {
     : [{ nama: '', qty: 1, harga: 0 }];
 
   const baris = (i, it) => `<tr data-i="${i}">
-    <td><input data-f="nama" value="${esc(it.nama)}" placeholder="Nama barang / sparepart"></td>
+    <td><input data-f="nama" list="dlBarang" value="${esc(it.nama)}" placeholder="Pilih atau ketik nama barang"><span class="badge baru" data-baru ${it.nama && !cariBarang(barang, it.nama) ? '' : 'hidden'}>baru</span></td>
     <td><input data-f="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(it.qty)}"></td>
     <td><input data-f="harga" type="number" min="0" step="500" inputmode="numeric" value="${esc(it.harga)}"></td>
     <td class="num sub">${rupiah(Number(it.qty) * Number(it.harga))}</td>
@@ -1609,6 +1850,7 @@ async function viewPembelianForm(id) {
           <label>No pembelian<input id="noBeli" value="${esc(data ? data.no_pembelian : '')}" placeholder="Dibuat otomatis saat disimpan" readonly></label>
           <label>Tanggal<input type="date" name="tanggal" required value="${esc(data ? data.tanggal : hariIni())}"></label>
           <label class="full">Supplier<input name="supplier" list="daftarSupplier" required placeholder="Nama supplier / toko tempat membeli" value="${esc(data ? data.supplier : '')}"></label>
+          <datalist id="dlBarang">${barang.map((b) => `<option value="${esc(b.nama)}"></option>`).join('')}</datalist>
           <datalist id="daftarSupplier">${daftarSupplier.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
         </div>
 
@@ -1641,6 +1883,14 @@ async function viewPembelianForm(id) {
     if (!tr || !e.target.dataset.f) return;
     const it = items[Number(tr.dataset.i)];
     it[e.target.dataset.f] = e.target.value;
+    if (e.target.dataset.f === 'nama') {
+      const ada = cariBarang(barang, e.target.value);
+      tr.querySelector('[data-baru]').hidden = !e.target.value.trim() || !!ada;
+      if (ada && !Number(it.harga)) { // isi otomatis dengan harga beli terakhir
+        it.harga = Number(ada.harga_beli) || 0;
+        tr.querySelector('input[data-f="harga"]').value = it.harga;
+      }
+    }
     tr.querySelector('.sub').textContent = rupiah(Number(it.qty) * Number(it.harga));
     segarkanTotal();
   });
@@ -1679,17 +1929,76 @@ async function viewPembelianForm(id) {
         catatan: form.catatan.value.trim() || null
       };
 
+      // --- Hitung dampak ke stok
+      const semuaBarang = await muatBarang(false);
+      let lama = { peta: {}, ada: false };
+      let catatStok = true;
+      if (data) {
+        lama = await mutasiRef('pembelian', data.id);
+        if (!lama.ada) {
+          catatStok = confirm('Pembelian lama ini belum tercatat di stok.\n\nTambahkan barang pembelian ini ke stok sekarang?\n\nOK = tambahkan ke stok\nBatal = simpan revisi saja, stok tidak diubah');
+        }
+      }
+      if (catatStok) {
+        const baru = {};
+        bersih.forEach((it) => {
+          const b = cariBarang(semuaBarang, it.nama);
+          if (b) baru[b.id] = (baru[b.id] || 0) + it.qty;
+        });
+        const delta = {};
+        Object.keys({ ...baru, ...lama.peta }).forEach((bid) => { delta[bid] = (baru[bid] || 0) - (lama.peta[bid] || 0); });
+        const minus = yangAkanMinus(semuaBarang, delta);
+        if (minus.length && !confirm('Stok akan menjadi minus untuk:\n- ' + minus.join('\n- ') + '\n\nTetap simpan revisi?')) {
+          btn.disabled = false;
+          return;
+        }
+      }
+
+      // --- Barang baru dibuat otomatis
+      if (catatStok) {
+        for (const it of bersih) {
+          if (cariBarang(semuaBarang, it.nama)) continue;
+          const ins = await db.from('barang').insert({ nama: it.nama, harga_beli: it.harga }).select('*').single();
+          if (ins.error) throw ins.error;
+          semuaBarang.push(ins.data);
+        }
+      }
+
+      // --- Simpan pembelian
+      let pid = data ? data.id : null;
+      let noBeli = data ? data.no_pembelian : null;
       if (data) {
         const { error } = await db.from('pembelian').update(payload).eq('id', data.id);
         if (error) throw error;
       } else {
-        let { error } = await db.from('pembelian').insert({ ...payload, no_pembelian: await noPembelianBaru(payload.tanggal) });
-        if (error && error.code === '23505') { // nomor bentrok, coba sekali lagi
-          ({ error } = await db.from('pembelian').insert({ ...payload, no_pembelian: await noPembelianBaru(payload.tanggal) }));
+        for (let coba = 0; coba < 2; coba++) {
+          noBeli = await noPembelianBaru(payload.tanggal);
+          const r = await db.from('pembelian').insert({ ...payload, no_pembelian: noBeli }).select('id').single();
+          if (!r.error) { pid = r.data.id; break; }
+          if (r.error.code !== '23505' || coba === 1) throw r.error; // nomor bentrok: coba sekali lagi
         }
-        if (error) throw error;
       }
-      toast(data ? 'Revisi tersimpan' : 'Pembelian tersimpan');
+
+      // --- Catat stok masuk dan perbarui harga beli terakhir
+      if (catatStok) {
+        await sinkronMutasi('pembelian', pid, bersih.map((it) => ({
+          tanggal: payload.tanggal,
+          barang_id: cariBarang(semuaBarang, it.nama).id,
+          jenis: 'pembelian',
+          qty: it.qty,
+          keterangan: `Pembelian ${noBeli} - ${payload.supplier}`
+        })));
+        const hargaTerakhir = {};
+        bersih.forEach((it) => { hargaTerakhir[cariBarang(semuaBarang, it.nama).id] = it.harga; });
+        for (const [bid, harga] of Object.entries(hargaTerakhir)) {
+          const b = semuaBarang.find((x) => x.id === bid);
+          if (Number(b.harga_beli) !== harga) {
+            const u = await db.from('barang').update({ harga_beli: harga }).eq('id', bid);
+            if (u.error) throw u.error;
+          }
+        }
+      }
+      toast(data ? 'Revisi tersimpan' : 'Pembelian tersimpan, stok bertambah');
       location.hash = '#/pembelian';
     } catch (er) {
       err.textContent = 'Gagal menyimpan: ' + pesanError(er);
@@ -1699,6 +2008,353 @@ async function viewPembelianForm(id) {
     }
   });
 }
+
+/* =====================================================
+   STOK
+   ===================================================== */
+const JENIS_MUTASI = { awal: 'Stok awal', pembelian: 'Pembelian', servis: 'Servis', penyesuaian: 'Penyesuaian' };
+
+async function muatBarang(aktifSaja = true) {
+  let q = db.from('barang').select('*').order('nama');
+  if (aktifSaja) q = q.eq('aktif', true);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data || [];
+}
+
+const cariBarang = (daftar, nama) => {
+  const k = String(nama || '').trim().toLowerCase();
+  return k ? daftar.find((b) => b.nama.toLowerCase() === k) : undefined;
+};
+
+const stokRendah = (b) => Number(b.stok) <= Number(b.stok_min);
+
+// Ganti semua catatan stok milik satu transaksi dengan yang baru (aman diulang)
+async function sinkronMutasi(refTipe, refId, baris) {
+  const del = await db.from('mutasi_stok').delete().eq('ref_tipe', refTipe).eq('ref_id', refId);
+  if (del.error) throw del.error;
+  if (baris.length) {
+    const ins = await db.from('mutasi_stok').insert(baris.map((b) => ({ ...b, ref_tipe: refTipe, ref_id: refId })));
+    if (ins.error) throw ins.error;
+  }
+}
+
+// Jumlah per barang yang saat ini tercatat untuk satu transaksi
+async function mutasiRef(refTipe, refId) {
+  const { data, error } = await db.from('mutasi_stok').select('barang_id,qty')
+    .eq('ref_tipe', refTipe).eq('ref_id', refId);
+  if (error) throw error;
+  const peta = {};
+  (data || []).forEach((r) => { peta[r.barang_id] = (peta[r.barang_id] || 0) + Number(r.qty); });
+  return { peta, ada: (data || []).length > 0 };
+}
+
+// Barang yang stoknya akan minus bila perubahan (delta per barang_id) diterapkan
+function yangAkanMinus(daftar, delta) {
+  return Object.entries(delta).map(([id, d]) => {
+    const b = daftar.find((x) => x.id === id);
+    if (!b || !(d < 0)) return null;
+    const sisa = Number(b.stok) + d;
+    return sisa < 0 ? `${b.nama} (stok jadi ${sisa})` : null;
+  }).filter(Boolean);
+}
+
+/* ---------- Stok > Daftar barang ---------- */
+async function viewStokDaftar() {
+  content.innerHTML = `
+    <h1>Stok</h1>
+    ${subTabs('daftar', 'stok')}
+    <div class="card">
+      <div class="blok-judul">
+        <h2 style="margin:0">Daftar barang</h2>
+        <button class="btn small" type="button" id="btnBarangBaru">+ Barang baru</button>
+      </div>
+      <p class="muted" style="margin-top:0">Stok bertambah otomatis dari menu Pembelian dan berkurang dari sparepart yang dipakai di Servis.</p>
+
+      <form id="formBarang" class="form-inline" hidden autocomplete="off">
+        <div class="grid">
+          <label>Nama barang<input name="nama" required placeholder="contoh: LCD Samsung A12"></label>
+          <label>Kategori<input name="kategori" list="dlKategori" placeholder="contoh: LCD, Baterai"></label>
+          <datalist id="dlKategori"></datalist>
+          <label>Satuan<input name="satuan" required value="pcs"></label>
+          <label>Stok minimum<input name="stok_min" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+          <label>Harga beli (Rp)<input name="harga_beli" type="number" min="0" step="500" inputmode="numeric" value="0"></label>
+          <label>Harga jual (Rp)<input name="harga_jual" type="number" min="0" step="500" inputmode="numeric" value="0"></label>
+          <label data-awal>Stok awal<input name="stok_awal" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+          <label class="cekitem" style="align-self:end"><input type="checkbox" name="aktif" checked> Aktif</label>
+        </div>
+        <p class="muted" id="infoStokEdit" hidden style="margin:8px 0 0">Jumlah stok tidak diubah di sini. Gunakan Pembelian, Servis, atau Penyesuaian stok.</p>
+        <div class="error" id="barangError" hidden></div>
+        <div class="row">
+          <button class="btn" type="submit" id="barangSimpan">Simpan</button>
+          <button class="btn ghost" type="button" id="barangBatal">Batal</button>
+        </div>
+      </form>
+
+      <div class="filter">
+        <input id="cariBarang" type="search" placeholder="Cari nama atau kategori">
+        <label class="cekitem"><input type="checkbox" id="hanyaRendah"> Stok hampir habis saja</label>
+      </div>
+      <div id="listBarang" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const form = document.getElementById('formBarang');
+  const box = document.getElementById('listBarang');
+  const err = document.getElementById('barangError');
+  let rows = [];
+  let editId = null;
+
+  const tutupForm = () => { form.hidden = true; editId = null; err.hidden = true; };
+  const bukaForm = (b) => {
+    editId = b ? b.id : null;
+    form.reset();
+    form.nama.value = b ? b.nama : '';
+    form.kategori.value = b ? (b.kategori || '') : '';
+    form.satuan.value = b ? b.satuan : 'pcs';
+    form.stok_min.value = b ? b.stok_min : 0;
+    form.harga_beli.value = b ? b.harga_beli : 0;
+    form.harga_jual.value = b ? b.harga_jual : 0;
+    form.aktif.checked = b ? !!b.aktif : true;
+    form.querySelector('[data-awal]').hidden = !!b;
+    document.getElementById('infoStokEdit').hidden = !b;
+    err.hidden = true;
+    form.hidden = false;
+    form.nama.focus();
+  };
+  document.getElementById('btnBarangBaru').addEventListener('click', () => bukaForm(null));
+  document.getElementById('barangBatal').addEventListener('click', tutupForm);
+
+  function gambar() {
+    const kata = document.getElementById('cariBarang').value.trim().toLowerCase();
+    const rendah = document.getElementById('hanyaRendah').checked;
+    const tampil = rows.filter((b) => {
+      if (rendah && !(b.aktif && stokRendah(b))) return false;
+      return !kata || b.nama.toLowerCase().includes(kata) || String(b.kategori || '').toLowerCase().includes(kata);
+    });
+    box.className = '';
+    box.innerHTML = tampil.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>No</th><th>Barang</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Harga beli</th><th class="num">Harga jual</th><th></th></tr></thead>
+        <tbody>${tampil.map((b, i) => `<tr>
+          <td>${i + 1}</td>
+          <td>${esc(b.nama)}${b.aktif ? '' : ' <span class="badge batal">Nonaktif</span>'}<br><span class="muted">${esc(b.kategori || '-')}</span></td>
+          <td class="num ${b.aktif && stokRendah(b) ? 'stok-rendah' : ''}">${Number(b.stok)} ${esc(b.satuan)}${b.aktif && stokRendah(b) ? '<br><span class="hint">hampir habis</span>' : ''}</td>
+          <td class="num">${Number(b.stok_min)}</td>
+          <td class="num">${rupiah(b.harga_beli)}</td>
+          <td class="num">${rupiah(b.harga_jual)}</td>
+          <td class="act">
+            <button class="btn ghost small" data-ubah="${esc(b.id)}">Ubah</button>
+            <button class="btn danger small" data-hapus="${esc(b.id)}">Hapus</button>
+          </td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Belum ada barang. Klik "+ Barang baru", atau barang akan dibuat otomatis saat input Pembelian.</p>';
+  }
+
+  async function muat() {
+    try { rows = await muatBarang(false); } catch (e) { return tampilkanError(box, e); }
+    const kategori = [...new Set(rows.map((b) => b.kategori).filter(Boolean))].sort();
+    document.getElementById('dlKategori').innerHTML = kategori.map((k) => `<option value="${esc(k)}"></option>`).join('');
+    gambar();
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const nama = form.nama.value.trim();
+    if (!nama) { err.textContent = 'Nama barang wajib diisi.'; err.hidden = false; return; }
+    const payload = {
+      nama,
+      kategori: form.kategori.value.trim() || null,
+      satuan: form.satuan.value.trim() || 'pcs',
+      stok_min: Math.max(0, parseInt(form.stok_min.value, 10) || 0),
+      harga_beli: Math.max(0, Number(form.harga_beli.value) || 0),
+      harga_jual: Math.max(0, Number(form.harga_jual.value) || 0),
+      aktif: form.aktif.checked
+    };
+    const btn = document.getElementById('barangSimpan');
+    btn.disabled = true;
+    try {
+      if (editId) {
+        const { error } = await db.from('barang').update(payload).eq('id', editId);
+        if (error) throw error;
+      } else {
+        const ins = await db.from('barang').insert(payload).select('id').single();
+        if (ins.error) throw ins.error;
+        const awal = Math.max(0, parseInt(form.stok_awal.value, 10) || 0);
+        if (awal > 0) {
+          const m = await db.from('mutasi_stok').insert({
+            tanggal: hariIni(), barang_id: ins.data.id, jenis: 'awal', qty: awal, keterangan: 'Stok awal'
+          });
+          if (m.error) throw m.error;
+        }
+      }
+      toast('Barang tersimpan');
+      tutupForm();
+      muat();
+    } catch (er) {
+      err.textContent = er && er.code === '23505'
+        ? 'Nama barang sudah ada di daftar.'
+        : 'Gagal menyimpan: ' + pesanError(er);
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  box.addEventListener('click', async (e) => {
+    const ubah = e.target.closest('[data-ubah]');
+    const hapus = e.target.closest('[data-hapus]');
+    if (ubah) { bukaForm(rows.find((x) => x.id === ubah.dataset.ubah)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (hapus) {
+      const b = rows.find((x) => x.id === hapus.dataset.hapus);
+      if (!b || !confirm(`Hapus barang ${b.nama}?`)) return;
+      const { error } = await db.from('barang').delete().eq('id', b.id);
+      if (error) {
+        return toast(error.code === '23503'
+          ? 'Barang sudah punya riwayat stok, jadi tidak bisa dihapus. Nonaktifkan saja lewat Ubah.'
+          : 'Gagal menghapus: ' + pesanError(error));
+      }
+      toast('Barang dihapus');
+      muat();
+    }
+  });
+  document.getElementById('cariBarang').addEventListener('input', gambar);
+  document.getElementById('hanyaRendah').addEventListener('change', gambar);
+  muat();
+}
+
+/* ---------- Stok > Riwayat stok ---------- */
+async function viewStokRiwayat() {
+  content.innerHTML = `
+    <h1>Stok</h1>
+    ${subTabs('riwayat', 'stok')}
+    <div class="card">
+      <h2>Riwayat stok masuk dan keluar</h2>
+      <div class="filter">
+        <input id="cariRiwayat" type="search" placeholder="Cari nama barang atau keterangan">
+        <select id="filterJenis">
+          <option value="">Semua jenis</option>
+          ${Object.entries(JENIS_MUTASI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+        </select>
+      </div>
+      <div id="listRiwayat" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+
+  const box = document.getElementById('listRiwayat');
+  let rows = [];
+  let peta = {};
+
+  function gambar() {
+    const kata = document.getElementById('cariRiwayat').value.trim().toLowerCase();
+    const jenis = document.getElementById('filterJenis').value;
+    const tampil = rows.filter((r) => {
+      if (jenis && r.jenis !== jenis) return false;
+      if (!kata) return true;
+      const b = peta[r.barang_id];
+      return (b && b.nama.toLowerCase().includes(kata)) || String(r.keterangan || '').toLowerCase().includes(kata);
+    });
+    box.className = '';
+    box.innerHTML = tampil.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Barang</th><th>Jenis</th><th class="num">Jumlah</th><th>Keterangan</th></tr></thead>
+        <tbody>${tampil.map((r) => {
+          const b = peta[r.barang_id];
+          const q = Number(r.qty);
+          return `<tr>
+            <td>${tglIndo(r.tanggal)}</td>
+            <td>${esc(b ? b.nama : '(barang dihapus)')}</td>
+            <td>${esc(JENIS_MUTASI[r.jenis] || r.jenis)}</td>
+            <td class="num ${q >= 0 ? 'plus' : 'minus'}">${q > 0 ? '+' : ''}${q} ${esc(b ? b.satuan : '')}</td>
+            <td>${esc(r.keterangan || '-')}</td></tr>`;
+        }).join('')}</tbody></table></div>
+      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 300 catatan terbaru.</p>`
+      : '<p class="muted">Belum ada riwayat stok.</p>';
+  }
+
+  const [m, b] = await Promise.all([
+    db.from('mutasi_stok').select('*')
+      .order('tanggal', { ascending: false }).order('created_at', { ascending: false }).limit(300),
+    db.from('barang').select('id,nama,satuan')
+  ]);
+  if (m.error || b.error) return tampilkanError(box, m.error || b.error);
+  rows = m.data || [];
+  (b.data || []).forEach((x) => { peta[x.id] = x; });
+  gambar();
+  document.getElementById('cariRiwayat').addEventListener('input', gambar);
+  document.getElementById('filterJenis').addEventListener('change', gambar);
+}
+
+/* ---------- Stok > Penyesuaian stok ---------- */
+async function viewStokPenyesuaian() {
+  content.innerHTML = `
+    <h1>Stok</h1>
+    ${subTabs('penyesuaian', 'stok')}
+    <div class="card">
+      <h2>Penyesuaian stok</h2>
+      <p class="muted" style="margin-top:0">Pakai ini untuk mencocokkan stok di aplikasi dengan hasil hitung fisik, misalnya setelah stok opname atau ada barang rusak/hilang.</p>
+      <form id="formSesuai" autocomplete="off">
+        <div class="grid">
+          <label class="full">Barang<select name="barang" required></select></label>
+          <label>Stok di aplikasi<input id="sesSistem" readonly></label>
+          <label>Stok hasil hitung fisik<input name="fisik" type="number" min="0" step="1" inputmode="numeric" required></label>
+          <label>Selisih<input id="sesSelisih" readonly></label>
+          <label>Catatan<input name="catatan" placeholder="contoh: stok opname Desember"></label>
+        </div>
+        <div class="error" id="sesError" hidden></div>
+        <div class="row"><button class="btn" type="submit" id="sesSimpan">Simpan penyesuaian</button></div>
+      </form>
+    </div>`;
+
+  const form = document.getElementById('formSesuai');
+  const err = document.getElementById('sesError');
+  let barang = [];
+
+  const pilih = () => barang.find((b) => b.id === form.barang.value);
+  function segarkan() {
+    const b = pilih();
+    document.getElementById('sesSistem').value = b ? `${Number(b.stok)} ${b.satuan}` : '';
+    const fisik = form.fisik.value;
+    const el = document.getElementById('sesSelisih');
+    if (!b || fisik === '') { el.value = ''; return; }
+    const s = Number(fisik) - Number(b.stok);
+    el.value = (s > 0 ? '+' : '') + s;
+  }
+  async function muat(pilihId) {
+    try { barang = await muatBarang(true); } catch (e) { return tampilkanError(content, e); }
+    form.barang.innerHTML = barang.length
+      ? barang.map((b) => `<option value="${esc(b.id)}">${esc(b.nama)} (stok ${Number(b.stok)})</option>`).join('')
+      : '<option value="">Belum ada barang</option>';
+    if (pilihId) form.barang.value = pilihId;
+    segarkan();
+  }
+  form.barang.addEventListener('change', segarkan);
+  form.fisik.addEventListener('input', segarkan);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const b = pilih();
+    if (!b) { err.textContent = 'Pilih barang terlebih dahulu.'; err.hidden = false; return; }
+    const fisik = parseInt(form.fisik.value, 10);
+    if (!Number.isInteger(fisik) || fisik < 0) { err.textContent = 'Stok hasil hitung harus bilangan bulat 0 atau lebih.'; err.hidden = false; return; }
+    const selisih = fisik - Number(b.stok);
+    if (selisih === 0) { err.textContent = 'Stok fisik sama dengan stok di aplikasi, tidak ada yang perlu disesuaikan.'; err.hidden = false; return; }
+    const btn = document.getElementById('sesSimpan');
+    btn.disabled = true;
+    const { error } = await db.from('mutasi_stok').insert({
+      tanggal: hariIni(), barang_id: b.id, jenis: 'penyesuaian', qty: selisih,
+      keterangan: form.catatan.value.trim() || 'Penyesuaian stok'
+    });
+    btn.disabled = false;
+    if (error) { err.textContent = 'Gagal menyimpan: ' + pesanError(error); err.hidden = false; return; }
+    toast(`Stok ${b.nama} disesuaikan menjadi ${fisik}`);
+    form.fisik.value = '';
+    form.catatan.value = '';
+    muat(b.id);
+  });
+
+  muat();
+}
+
 
 terapkanTema(ambilTema(), false);
 
