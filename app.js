@@ -5,22 +5,37 @@
    Tahap 1-2: Login, Dashboard, Transaksi Servis, Data Customer
    ===================================================== */
 
+const IKON = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 11.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 7H6"/>',
+  box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  link: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  collapse: '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'
+};
+const ikon = (k) => `<svg class="ik" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[k] || ''}</svg>`;
+
 const MENU = [
-  { id: 'dashboard',  label: 'Dashboard',  icon: '📊' },
-  { id: 'servis',     label: 'Servis',     icon: '🛠️', sub: [
+  { id: 'dashboard',  label: 'Dashboard',  icon: 'grid' },
+  { id: 'servis',     label: 'Servis',     icon: 'wrench', sub: [
       { id: 'catat',  label: 'Catat transaksi', href: '#/servis' },
       { id: 'status', label: 'Status servis',   href: '#/servis/status' },
       { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
   ] },
-  { id: 'pembelian',  label: 'Pembelian',  icon: '📦' },
-  { id: 'stok',       label: 'Stok',       icon: '🗃️', sub: [
+  { id: 'pembelian',  label: 'Pembelian',  icon: 'cart' },
+  { id: 'stok',       label: 'Stok',       icon: 'box', sub: [
       { id: 'daftar',      label: 'Daftar barang',     href: '#/stok' },
       { id: 'riwayat',     label: 'Riwayat stok',      href: '#/stok/riwayat' },
       { id: 'penyesuaian', label: 'Penyesuaian stok',  href: '#/stok/penyesuaian' }
   ] },
-  { id: 'customer',   label: 'Customer',   icon: '👥' },
-  { id: 'laporan',    label: 'Laporan',    icon: '📑' },
-  { id: 'pengaturan', label: 'Pengaturan', icon: '⚙️', sub: [
+  { id: 'customer',   label: 'Customer',   icon: 'users' },
+  { id: 'laporan',    label: 'Laporan',    icon: 'chart' },
+  { id: 'pengaturan', label: 'Pengaturan', icon: 'gear', sub: [
       { id: 'pembayaran',  label: 'Pembayaran',          href: '#/pengaturan' },
       { id: 'tampilan',    label: 'Tampilan',            href: '#/pengaturan/tampilan' },
       { id: 'persentase',  label: 'Persentase teknisi',  href: '#/pengaturan/persentase' },
@@ -268,27 +283,106 @@ function renderShell() {
   app.innerHTML = `
     <div class="shell">
       <header class="topbar">
-        <span class="brand">${esc(namaToko())}</span>
-        <span class="who">👤 ${esc(nama)} <button class="btn link" id="btnKeluar">Keluar</button></span>
+        <span class="brand"><span class="logo">P</span><span class="brand-nama">${esc(namaToko())}</span></span>
+        <button class="btn-ikon tgl-nav" id="btnRingkas" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">${ikon('collapse')}</button>
+        <div class="pop-wrap">
+          <button class="btn ghost small" id="btnPintas" type="button">${ikon('bolt')}<span>Pintasan</span></button>
+          <div class="pop" id="popPintas" hidden>
+            <a href="#/servis">+ Servis baru</a>
+            <a href="#/pembelian/baru">+ Pembelian baru</a>
+            <a href="#/servis/status">Status servis</a>
+            <a href="#/stok">Daftar stok</a>
+            <a href="#/stok/penyesuaian">Penyesuaian stok</a>
+          </div>
+        </div>
+        <span class="spacer"></span>
+        <div class="pop-wrap">
+          <button class="btn-ikon lonceng" id="btnNotif" title="Pemberitahuan" aria-label="Pemberitahuan">${ikon('bell')}<span class="lencana" id="jmlNotif" hidden>0</span></button>
+          <div class="pop pop-kanan" id="popNotif" hidden><span class="muted" style="padding:8px 12px;display:block">Memuat...</span></div>
+        </div>
+        <span class="who"><span class="who-teks"><b>${esc(namaToko())}</b><small>${esc(nama)}</small></span> <button class="btn ghost small" id="btnKeluar">Keluar</button></span>
       </header>
       <nav class="nav">
         ${MENU.map((m) => {
-          const utama = `<a href="#/${m.id}" data-id="${m.id}"><span class="ic">${m.icon}</span><span>${m.label}</span>${m.sub ? '<span class="chev">▾</span>' : ''}</a>`;
+          const utama = `<a href="#/${m.id}" data-id="${m.id}" title="${esc(m.label)}"><span class="ic">${ikon(m.icon)}</span><span class="lbl">${m.label}</span>${m.sub ? '<span class="chev">▾</span>' : ''}</a>`;
           if (!m.sub) return utama;
           return `<div class="grp" data-id="${m.id}">${utama}<div class="subnav">${m.sub.map((s) =>
             `<a href="${s.href}" data-sub="${s.id}">${s.label}</a>`).join('')}</div></div>`;
         }).join('')}
       </nav>
       <main id="content"></main>
+      <div class="tip" id="tip" hidden></div>
     </div>`;
   content = document.getElementById('content');
   document.getElementById('btnKeluar').addEventListener('click', async () => {
     await db.auth.signOut();
   });
+
+  // Menu samping bisa diciutkan (laptop)
+  const ringkas = (nilai) => {
+    document.body.classList.toggle('nav-ringkas', nilai);
+    try { localStorage.setItem('ponselia_nav', nilai ? '1' : '0'); } catch (e) { /* abaikan */ }
+  };
+  let awal = false;
+  try { awal = localStorage.getItem('ponselia_nav') === '1'; } catch (e) { /* abaikan */ }
+  ringkas(awal);
+  document.getElementById('btnRingkas').addEventListener('click', () => ringkas(!document.body.classList.contains('nav-ringkas')));
+
+  // Popover pintasan dan notifikasi
+  const pops = [['btnPintas', 'popPintas'], ['btnNotif', 'popNotif']];
+  const tutupSemua = () => pops.forEach(([, p]) => { document.getElementById(p).hidden = true; });
+  pops.forEach(([b, p]) => document.getElementById(b).addEventListener('click', (e) => {
+    e.stopPropagation();
+    const el = document.getElementById(p);
+    const buka = el.hidden;
+    tutupSemua();
+    el.hidden = !buka;
+  }));
+  document.getElementById('popPintas').addEventListener('click', tutupSemua);
+  document.getElementById('popNotif').addEventListener('click', tutupSemua);
+  if (!window.__popTerpasang) {
+    window.__popTerpasang = true;
+    document.addEventListener('click', () => {
+      ['popPintas', 'popNotif'].forEach((p) => { const el = document.getElementById(p); if (el) el.hidden = true; });
+    });
+    // Tooltip grafik
+    document.addEventListener('mousemove', (e) => {
+      const tip = document.getElementById('tip');
+      if (!tip) return;
+      const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+      if (!el) { tip.hidden = true; return; }
+      tip.textContent = el.dataset.tip;
+      tip.hidden = false;
+      const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+      tip.style.left = x + 'px';
+      tip.style.top = (e.clientY + 16) + 'px';
+    });
+  }
+  segarkanNotif();
+}
+
+// Lonceng: stok hampir habis dan servis yang belum selesai
+async function segarkanNotif() {
+  const pop = document.getElementById('popNotif');
+  const lencana = document.getElementById('jmlNotif');
+  if (!pop || !lencana) return;
+  const [b, s] = await Promise.all([
+    db.from('barang').select('stok,stok_min').eq('aktif', true),
+    db.from('servis').select('id').is('tanggal_selesai', null).is('tanggal_cancel', null).limit(5000)
+  ]);
+  const nStok = b.error ? 0 : (b.data || []).filter(stokRendah).length;
+  const nServis = s.error ? 0 : (s.data || []).length;
+  const total = nStok + nServis;
+  lencana.textContent = total > 99 ? '99+' : total;
+  lencana.hidden = total === 0;
+  pop.innerHTML = total
+    ? `${nServis ? `<a href="#/servis/status"><b>${nServis}</b> servis belum selesai</a>` : ''}${nStok ? `<a href="#/stok"><b>${nStok}</b> barang stok hampir habis</a>` : ''}`
+    : '<span class="muted" style="padding:8px 12px;display:block">Tidak ada pemberitahuan.</span>';
 }
 
 function renderHalaman() {
   if (!content || !document.body.contains(content)) return;
+  segarkanNotif();
   const bagian = (location.hash || '#/dashboard').replace(/^#\//, '').split('/');
   const halaman = bagian[0] || 'dashboard';
   const param = bagian[1];
@@ -342,42 +436,169 @@ function tampilkanError(el, err) {
 }
 
 /* ---------- Dashboard ---------- */
+/* ---------- Dashboard ---------- */
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const NAMA_BULAN_PDK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function ringkasUang(n) {
+  const a = Math.abs(n);
+  const s = n < 0 ? '-' : '';
+  if (a >= 1e9) return s + (a / 1e9).toFixed(1).replace('.', ',') + 'M';
+  if (a >= 1e6) return s + (a / 1e6).toFixed(1).replace('.', ',') + 'Jt';
+  if (a >= 1e3) return s + Math.round(a / 1e3) + 'Rb';
+  return String(n);
+}
+
+// Skala sumbu Y yang rapi: [maks, langkah]
+function skalaY(maks) {
+  if (!(maks > 0)) return [100000, 25000];
+  const kasar = maks / 4;
+  const pangkat = Math.pow(10, Math.floor(Math.log10(kasar)));
+  const langkah = [1, 2, 2.5, 5, 10].map((k) => k * pangkat).find((x) => x >= kasar);
+  return [langkah * 4, langkah];
+}
+
+const kartuStat = (judul, nilai, warna, foot, href) => `
+  <div class="kst">
+    <div class="kst-judul"><span>${judul}</span>${href ? `<a href="${href}" title="Buka ${judul}">${ikon('link')}</a>` : ''}</div>
+    <div class="kst-nilai">${nilai}</div>
+    <div class="kst-bar"><i style="width:${Math.max(0, Math.min(100, warna.isi))}%;background:var(--bar-${warna.c})"></i></div>
+    <div class="kst-foot">${foot}</div>
+  </div>`;
+
 async function viewDashboard() {
-  content.innerHTML = `<h1>Dashboard</h1><div id="dash" class="muted">Memuat...</div>`;
-  const awalBulan = hariIni().slice(0, 8) + '01';
-
-  const [bulan, terbaru, barang] = await Promise.all([
-    db.from('servis').select('tanggal_masuk,biaya,profit,tanggal_cancel').gte('tanggal_masuk', awalBulan),
-    db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,profit,tanggal_cancel')
-      .order('tanggal_masuk', { ascending: false })
-      .order('created_at', { ascending: false }).limit(5),
-    db.from('barang').select('id,nama,satuan,stok,stok_min').eq('aktif', true)
-  ]);
-
-  const dash = document.getElementById('dash');
-  if (bulan.error || terbaru.error) return tampilkanError(dash, bulan.error || terbaru.error);
-
+  content.innerHTML = `<h1 class="judul-halaman">Dashboard</h1><div id="dash" class="muted">Memuat...</div>`;
   const hari = hariIni();
-  // Servis yang dibatalkan tidak dihitung sebagai pemasukan
-  const rowsBulan = (bulan.data || []).filter((r) => !r.tanggal_cancel);
-  const rowsHari = rowsBulan.filter((r) => r.tanggal_masuk === hari);
-  const jumlah = (rows, f) => rows.reduce((t, r) => t + Number(r[f] || 0), 0);
-  const menipis = barang.error ? [] : (barang.data || []).filter(stokRendah)
-    .sort((a, b) => Number(a.stok) - Number(b.stok));
+  const thn = Number(hari.slice(0, 4));
+  const bln = Number(hari.slice(5, 7));
+  const kunciBulan = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+  const ini = kunciBulan(thn, bln);
+  const lalu = bln === 1 ? kunciBulan(thn - 1, 12) : kunciBulan(thn, bln - 1);
+  const awalData = (bln === 1 ? `${thn - 1}-12` : `${thn}-01`) + '-01';
+
+  const [sv, beli, terbaru, barang, berjalan] = await Promise.all([
+    db.from('servis').select('customer_id,tanggal_masuk,biaya,profit,hpp,ongkir,bagian_teknisi,tanggal_cancel').gte('tanggal_masuk', awalData).limit(5000),
+    db.from('pembelian').select('tanggal,total').gte('tanggal', lalu + '-01').limit(2000),
+    db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,profit,tanggal_cancel')
+      .order('tanggal_masuk', { ascending: false }).order('created_at', { ascending: false }).limit(5),
+    db.from('barang').select('id,nama,satuan,stok,stok_min').eq('aktif', true),
+    db.from('servis').select('id').is('tanggal_selesai', null).is('tanggal_cancel', null).limit(5000)
+  ]);
+  const dash = document.getElementById('dash');
+  if (sv.error || terbaru.error) return tampilkanError(dash, sv.error || terbaru.error);
+
+  const semua = (sv.data || []).filter((r) => !r.tanggal_cancel);
+  const bulanDari = (k) => semua.filter((r) => String(r.tanggal_masuk).slice(0, 7) === k);
+  const rIni = bulanDari(ini);
+  const rLalu = bulanDari(lalu);
+  const jml = (rows, f) => rows.reduce((t, r) => t + Number(r[f] || 0), 0);
+  const unik = (rows) => new Set(rows.map((r) => r.customer_id)).size;
+  const bIni = (beli.data || []).filter((r) => String(r.tanggal).slice(0, 7) === ini);
+  const bLalu = (beli.data || []).filter((r) => String(r.tanggal).slice(0, 7) === lalu);
+  const daftarBarang = barang.error ? [] : (barang.data || []);
+  const menipis = daftarBarang.filter(stokRendah).sort((a, b) => Number(a.stok) - Number(b.stok));
+  const nBerjalan = berjalan.error ? 0 : (berjalan.data || []).length;
+
+  const omzet = jml(rIni, 'biaya'), omzetL = jml(rLalu, 'biaya');
+  const profit = jml(rIni, 'profit'), profitL = jml(rLalu, 'profit');
+  const rata = rIni.length ? Math.round(omzet / rIni.length) : 0;
+  const rataL = rLalu.length ? Math.round(omzetL / rLalu.length) : 0;
+  const pct = (a, b) => (b > 0 ? `${a >= b ? '+' : ''}${Math.round(((a - b) / b) * 100)}%` : 'baru');
+  const bandingkan = (a, b, fmt) => `Bulan lalu ${fmt(b)} (${pct(a, b)})`;
+  const isi = (a, b) => (b > 0 ? (a / b) * 100 : (a > 0 ? 100 : 0));
+  const angka = (n) => String(n);
+
+  const kartu1 = [
+    kartuStat('Omzet', rupiah(omzet), { c: 'hijau', isi: isi(omzet, omzetL) }, bandingkan(omzet, omzetL, rupiah), '#/laporan'),
+    kartuStat('Servis', rIni.length, { c: 'biru', isi: isi(rIni.length, rLalu.length) }, bandingkan(rIni.length, rLalu.length, angka), '#/servis/status'),
+    kartuStat('Profit', rupiah(profit), { c: 'oranye', isi: isi(profit, profitL) }, bandingkan(profit, profitL, rupiah), '#/laporan'),
+    kartuStat('Rata-rata servis', rupiah(rata), { c: 'merah', isi: isi(rata, rataL) }, bandingkan(rata, rataL, rupiah), '#/servis')
+  ].join('');
+  const kartu2 = [
+    kartuStat('Servis berjalan', nBerjalan, { c: 'hijau', isi: nBerjalan ? 100 : 0 }, 'Belum selesai dan belum dibatalkan', '#/servis/status'),
+    kartuStat('Pembelian', rupiah(jml(bIni, 'total')), { c: 'biru', isi: isi(jml(bIni, 'total'), jml(bLalu, 'total')) }, bandingkan(jml(bIni, 'total'), jml(bLalu, 'total'), rupiah), '#/pembelian'),
+    kartuStat('Customer aktif', unik(rIni), { c: 'oranye', isi: isi(unik(rIni), unik(rLalu)) }, bandingkan(unik(rIni), unik(rLalu), angka), '#/customer'),
+    kartuStat('Stok hampir habis', `<span class="${menipis.length ? 'stok-rendah' : ''}">${menipis.length}</span>`,
+      { c: 'merah', isi: daftarBarang.length ? (menipis.length / daftarBarang.length) * 100 : 0 }, `Dari ${daftarBarang.length} barang aktif`, '#/stok')
+  ].join('');
+
+  /* ----- Donat: rincian omzet bulan ini ----- */
+  const hpp = jml(rIni, 'hpp'), ongkir = jml(rIni, 'ongkir'), bagian = jml(rIni, 'bagian_teknisi');
+  const laba = profit - bagian;
+  const potong = [
+    { n: 'Modal sparepart (HPP)', v: hpp, c: 's1' },
+    { n: 'Ongkir', v: ongkir, c: 's2' },
+    { n: 'Bagian teknisi', v: bagian, c: 's3' },
+    { n: 'Laba toko', v: laba, c: 's4' }
+  ];
+  const totalPotong = potong.reduce((t, x) => t + Math.max(0, x.v), 0);
+  const R = 70, K = 2 * Math.PI * R, CELAH = 2;
+  let geser = 0;
+  const arcs = totalPotong > 0 ? potong.filter((x) => x.v > 0).map((x) => {
+    const panjang = (x.v / totalPotong) * K;
+    const tampak = Math.max(0, panjang - (potong.filter((y) => y.v > 0).length > 1 ? CELAH : 0));
+    const el = `<circle class="arc" cx="100" cy="100" r="${R}" fill="none" stroke="var(--${x.c})" stroke-width="26"
+      stroke-dasharray="${tampak} ${K - tampak}" stroke-dashoffset="${-geser}" transform="rotate(-90 100 100)"
+      data-tip="${esc(x.n)}: ${rupiah(x.v)} (${Math.round((x.v / totalPotong) * 100)}%)"></circle>`;
+    geser += panjang;
+    return el;
+  }).join('') : '';
+
+  /* ----- Batang: omzet dan profit per bulan ----- */
+  const perBulan = Array.from({ length: 12 }, (_, i) => {
+    const rows = semua.filter((r) => String(r.tanggal_masuk).slice(0, 7) === kunciBulan(thn, i + 1));
+    return { omzet: jml(rows, 'biaya'), profit: jml(rows, 'profit') };
+  });
+  const [yMaks, yLangkah] = skalaY(Math.max(...perBulan.map((b) => Math.max(b.omzet, b.profit)), 0));
+  const W = 720, H = 260, ML = 66, MR = 8, MT = 10, MB = 28;
+  const pw = W - ML - MR, ph = H - MT - MB;
+  const yPos = (v) => MT + ph - (Math.max(0, v) / yMaks) * ph;
+  const grid = Array.from({ length: 5 }, (_, i) => {
+    const v = yLangkah * i, y = yPos(v);
+    return `<line x1="${ML}" x2="${W - MR}" y1="${y}" y2="${y}" class="gr"></line><text x="${ML - 6}" y="${y + 4}" text-anchor="end" class="sb">${ringkasUang(v)}</text>`;
+  }).join('');
+  const lebarGrup = pw / 12, lb = Math.min(16, (lebarGrup - 10) / 2);
+  const batang = (x, v, warna, label) => {
+    const h = (Math.max(0, v) / yMaks) * ph;
+    if (h <= 0) return '';
+    const y = MT + ph - h, r = Math.min(4, h, lb / 2);
+    return `<path d="M${x} ${MT + ph} V${y + r} Q${x} ${y} ${x + r} ${y} H${x + lb - r} Q${x + lb} ${y} ${x + lb} ${y + r} V${MT + ph} Z" fill="var(--${warna})" class="bt" data-tip="${esc(label)}"></path>`;
+  };
+  const grup = perBulan.map((b, i) => {
+    const cx = ML + lebarGrup * i + lebarGrup / 2;
+    const nama = NAMA_BULAN[i] + ' ' + thn;
+    return `<g>${batang(cx - lb - 1, b.omzet, 's1', `${nama}\nOmzet: ${rupiah(b.omzet)}`)}${batang(cx + 1, b.profit, 's2', `${nama}\nProfit: ${rupiah(b.profit)}`)}
+      <text x="${cx}" y="${H - 8}" text-anchor="middle" class="sb ${i + 1 === bln ? 'kini' : ''}">${NAMA_BULAN_PDK[i]}</text></g>`;
+  }).join('');
 
   dash.className = '';
   dash.innerHTML = `
-    <div class="stats">
-      <div class="stat"><div class="k">Servis masuk hari ini</div><div class="v">${rowsHari.length}</div></div>
-      <div class="stat"><div class="k">Biaya servis hari ini</div><div class="v">${rupiah(jumlah(rowsHari, 'biaya'))}</div></div>
-      <div class="stat"><div class="k">Servis bulan ini</div><div class="v">${rowsBulan.length}</div></div>
-      <div class="stat"><div class="k">Biaya servis bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan, 'biaya'))}</div></div>
+    <div class="stat-grid">${kartu1}</div>
+    <div class="stat-grid">${kartu2}</div>
+
+    <div class="chart-grid">
+      <div class="card viz">
+        <h2>Rincian Omzet Bulan Ini</h2>
+        <div class="muted sub">${NAMA_BULAN[bln - 1]} ${thn}</div>
+        <div class="donat-wrap">
+          <svg viewBox="0 0 200 200" class="donat" role="img" aria-label="Rincian omzet bulan ini">
+            <circle cx="100" cy="100" r="${R}" fill="none" stroke="var(--kosong)" stroke-width="26"></circle>
+            ${arcs}
+            <text x="100" y="96" text-anchor="middle" class="dn-k">Omzet</text>
+            <text x="100" y="116" text-anchor="middle" class="dn-v">${ringkasUang(omzet)}</text>
+          </svg>
+          <ul class="legenda">${potong.map((x) => `<li><i style="background:var(--${x.c})"></i><span>${x.n}</span><b>${rupiah(x.v)}</b></li>`).join('')}</ul>
+        </div>
+        ${totalPotong === 0 ? '<p class="muted" style="margin:6px 0 0">Belum ada servis bulan ini.</p>' : ''}
+      </div>
+      <div class="card viz">
+        <h2>Omzet per Bulan</h2>
+        <div class="muted sub">${thn}</div>
+        <div class="legenda-h"><span><i style="background:var(--s1)"></i>Omzet</span><span><i style="background:var(--s2)"></i>Profit</span></div>
+        <svg viewBox="0 0 ${W} ${H}" class="batang-svg" role="img" aria-label="Omzet dan profit per bulan ${thn}">${grid}${grup}</svg>
+      </div>
     </div>
-    <div class="stats">
-      <div class="stat"><div class="k">Profit hari ini</div><div class="v">${rupiah(jumlah(rowsHari, 'profit'))}</div></div>
-      <div class="stat"><div class="k">Profit bulan ini</div><div class="v">${rupiah(jumlah(rowsBulan, 'profit'))}</div></div>
-      <div class="stat"><div class="k">Stok hampir habis</div><div class="v ${menipis.length ? 'stok-rendah' : ''}">${menipis.length} barang</div></div>
-    </div>
+
     ${menipis.length ? `
     <div class="card">
       <h2>Stok hampir habis</h2>
