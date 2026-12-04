@@ -284,3 +284,12 @@ td.minus{color:#dc2626;font-weight:600}
   .nav a .lbl{white-space:nowrap}
   .pop{position:fixed;left:10px;right:10px;top:54px;min-width:0}
 }
+
+/* ---- Laporan ---- */
+.periode{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:10px}
+.periode .chips{display:flex;flex-wrap:wrap;gap:8px}
+.periode label{flex:0 0 auto}
+.periode input[type=date]{width:auto}
+tfoot th{border-top:2px solid var(--line);font-weight:700;text-align:left;padding:10px 8px}
+tfoot th.num{text-align:right}
+tfoot th{text-transform:none;font-size:.9rem;letter-spacing:0;color:var(--text)}
