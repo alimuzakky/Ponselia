@@ -38,6 +38,7 @@ const MENU = [
   { id: 'laporan',    label: 'Laporan',    icon: 'chart', sub: [
       { id: 'ringkasan', label: 'Ringkasan laba',  href: '#/laporan' },
       { id: 'servis',    label: 'Servis',          href: '#/laporan/servis' },
+      { id: 'kerusakan', label: 'Kerusakan',       href: '#/laporan/kerusakan' },
       { id: 'pembelian', label: 'Pembelian',       href: '#/laporan/pembelian' },
       { id: 'stok',      label: 'Nilai stok',      href: '#/laporan/stok' },
       { id: 'teknisi',   label: 'Bagian teknisi',  href: '#/laporan/teknisi' }
@@ -92,6 +93,25 @@ function pesanError(err) {
   return err.message || String(err);
 }
 
+
+/* ---------- Jenis kerusakan ---------- */
+const JENIS_KERUSAKAN = ['LCD', 'Battery', 'Tombol', 'Speaker', 'Charger', 'Software', 'IC', 'Lainnya'];
+// Servis lama yang masih berupa teks bebas ditebak dari katanya
+const KATA_KERUSAKAN = {
+  LCD: /lcd|layar|touchscreen|\bts\b/i,
+  Battery: /batt?e?ry|batre|baterai|\bbat\b/i,
+  Tombol: /tombol|button|power|volume/i,
+  Speaker: /speaker|spiker|buzzer|mic\b|mikrofon/i,
+  Charger: /charg|cas\b|casan|konektor|port/i,
+  Software: /software|soft\b|bootloop|hang|flash|reset|frp|update/i,
+  IC: /\bic\b|mesin|mati total|short/i
+};
+function jenisKerusakanServis(r) {
+  if (Array.isArray(r.jenis_kerusakan) && r.jenis_kerusakan.length) return r.jenis_kerusakan;
+  const teks = String(r.kerusakan || '');
+  const hasil = Object.keys(KATA_KERUSAKAN).filter((k) => KATA_KERUSAKAN[k].test(teks));
+  return hasil.length ? hasil : ['Lainnya'];
+}
 
 /* ---------- Helper HP, kelengkapan, kunci layar ---------- */
 const namaHp = (r) => [r.merk_hp, r.tipe_hp].filter(Boolean).join(' ');
@@ -1022,7 +1042,13 @@ async function viewServis(idUbah) {
               .map((m) => `<option value="${m}"></option>`).join('')}</datalist>
             <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: A12"></label>
             <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
-            <label class="full">Kerusakan<textarea name="kerusakan" rows="2" required></textarea></label>
+            <div class="full">
+              <span class="lbl-teks">Kerusakan <span class="muted">(boleh pilih lebih dari satu)</span></span>
+              <div class="cekgrid">
+                ${JENIS_KERUSAKAN.map((j, i) => `<label class="cekitem"><input type="checkbox" name="jenis_kerusakan" value="${j}"> ${i + 1}. ${j}</label>`).join('')}
+              </div>
+            </div>
+            <label class="full">Keterangan kerusakan <span class="muted">(opsional; wajib diisi bila memilih Lainnya)</span><textarea name="ket_kerusakan" rows="2" placeholder="contoh: LCD pecah, touchscreen tidak respons"></textarea></label>
             <div class="full">
               <div class="lbl">Kelengkapan yang diserahkan</div>
               <div class="cek">
@@ -1358,6 +1384,11 @@ async function viewServis(idUbah) {
         kunci = form.pin.value.trim() || null;
       }
 
+      const jenisDipilih = [...form.querySelectorAll('input[name="jenis_kerusakan"]:checked')].map((c) => c.value);
+      const ketKerusakan = form.ket_kerusakan.value.trim();
+      if (!jenisDipilih.length) throw new Error('Pilih minimal satu jenis kerusakan.');
+      if (jenisDipilih.includes('Lainnya') && !ketKerusakan) throw new Error('Isi keterangan kerusakan karena memilih "Lainnya".');
+      const teksKerusakan = jenisDipilih.join(', ') + (ketKerusakan ? ' - ' + ketKerusakan : '');
       const payload = {
         customer_id: custTerpilih.id,
         tanggal_masuk: form.tanggal_masuk.value,
@@ -1366,7 +1397,9 @@ async function viewServis(idUbah) {
         merk_hp: form.merk_hp.value.trim(),
         tipe_hp: form.tipe_hp.value.trim(),
         imei: form.imei.value.trim() || null,
-        kerusakan: form.kerusakan.value.trim(),
+        kerusakan: teksKerusakan,
+        jenis_kerusakan: jenisDipilih,
+        ket_kerusakan: ketKerusakan || null,
         kelengkapan: ambilKelengkapan(),
         jenis_kunci: kunci ? jenis : null,
         password_pola: kunci,
@@ -1456,7 +1489,9 @@ async function viewServis(idUbah) {
     form.merk_hp.value = r.merk_hp || '';
     form.tipe_hp.value = r.tipe_hp;
     form.imei.value = r.imei || '';
-    form.kerusakan.value = r.kerusakan;
+    const jenisLama = (Array.isArray(r.jenis_kerusakan) && r.jenis_kerusakan.length) ? r.jenis_kerusakan : jenisKerusakanServis(r);
+    form.querySelectorAll('input[name="jenis_kerusakan"]').forEach((c) => { c.checked = jenisLama.includes(c.value); });
+    form.ket_kerusakan.value = (Array.isArray(r.jenis_kerusakan) && r.jenis_kerusakan.length) ? (r.ket_kerusakan || '') : r.kerusakan;
     isiKelengkapan(r.kelengkapan);
     if (r.jenis_kunci === 'pola' && r.password_pola) {
       form.jenis_kunci.value = 'pola';
@@ -2707,7 +2742,7 @@ const teksPeriode = (p) => `${tglIndo(p.dari)} - ${tglIndo(p.sampai)}`;
 
 async function ambilServisLaporan(p) {
   const { data, error } = await db.from('servis')
-    .select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,hpp,ongkir,profit,teknisi,bagian_teknisi,tanggal_cancel')
+    .select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,jenis_kerusakan,biaya,hpp,ongkir,profit,teknisi,bagian_teknisi,tanggal_cancel')
     .gte('tanggal_masuk', p.dari).lte('tanggal_masuk', p.sampai)
     .order('tanggal_masuk', { ascending: true }).limit(5000);
   if (error) throw error;
@@ -2718,6 +2753,7 @@ const jumlahF = (rows, f) => rows.reduce((t, r) => t + Number(r[f] || 0), 0);
 
 function viewLaporan(param) {
   if (param === 'servis') return laporanServis();
+  if (param === 'kerusakan') return laporanKerusakan();
   if (param === 'pembelian') return laporanPembelian();
   if (param === 'stok') return laporanStok();
   if (param === 'teknisi') return laporanTeknisi();
@@ -2786,6 +2822,41 @@ function laporanServis() {
         : '<p class="muted">Tidak ada servis pada periode ini.</p>';
       api.csv('laporan-servis', ['Tanggal', 'Customer', 'HP', 'Kerusakan', 'Biaya', 'HPP', 'Ongkir', 'Profit', 'Teknisi', 'Bagian teknisi'],
         r.map((x) => [x.tanggal_masuk, x.nama_customer, namaHp(x), x.kerusakan, x.biaya, x.hpp, x.ongkir, x.profit, x.teknisi || '', x.bagian_teknisi]));
+    }
+  });
+}
+
+/* ---------- Laporan kerusakan ---------- */
+function laporanKerusakan() {
+  kerangkaLaporan('kerusakan', 'Kerusakan yang sering diservis', {
+    async muat(p, api) {
+      const sv = await ambilServisLaporan(p);
+      const r = sv.aktif;
+      const hitung = Object.fromEntries(JENIS_KERUSAKAN.map((j) => [j, 0]));
+      const perTipe = {};
+      r.forEach((x) => {
+        jenisKerusakanServis(x).forEach((j) => { hitung[j in hitung ? j : 'Lainnya'] += 1; });
+        const k = namaHp(x).trim() || '-';
+        perTipe[k] = (perTipe[k] || 0) + 1;
+      });
+      const urut = Object.entries(hitung).sort((a, b) => b[1] - a[1]);
+      const maks = Math.max(1, ...urut.map((x) => x[1]));
+      const tipeTop = Object.entries(perTipe).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      api.box.className = '';
+      api.box.innerHTML = r.length ? `
+        <p class="muted" style="margin:0 0 12px">Periode ${esc(teksPeriode(p))}. Dari ${r.length} servis${sv.batal ? ` (${sv.batal} dibatalkan tidak dihitung)` : ''}. Satu servis dengan beberapa kerusakan dihitung di tiap jenisnya.</p>
+        <div class="rank">${urut.map(([j, n]) => `
+          <div class="rank-baris">
+            <span class="rank-nama">${esc(j)}</span>
+            <span class="rank-bar"><i style="width:${(n / maks) * 100}%" data-tip="${esc(j)}: ${n} unit"></i></span>
+            <span class="rank-nilai"><b>${n}</b> unit <span class="muted">(${Math.round((n / r.length) * 100)}%)</span></span>
+          </div>`).join('')}</div>
+        <h3 style="margin:20px 0 8px">Tipe HP yang paling sering diservis</h3>
+        <div class="tablewrap"><table>
+          <thead><tr><th>No</th><th>HP</th><th class="num">Jumlah servis</th></tr></thead>
+          <tbody>${tipeTop.map(([k, n], i) => `<tr><td>${i + 1}</td><td>${esc(k)}</td><td class="num">${n}</td></tr>`).join('')}</tbody>
+        </table></div>` : '<p class="muted">Tidak ada servis pada periode ini.</p>';
+      api.csv('laporan-kerusakan', ['Jenis kerusakan', 'Jumlah unit'], urut.map(([j, n]) => [j, n]));
     }
   });
 }
