@@ -34,7 +34,13 @@ const MENU = [
       { id: 'penyesuaian', label: 'Penyesuaian stok',  href: '#/stok/penyesuaian' }
   ] },
   { id: 'customer',   label: 'Customer',   icon: 'users' },
-  { id: 'laporan',    label: 'Laporan',    icon: 'chart' },
+  { id: 'laporan',    label: 'Laporan',    icon: 'chart', sub: [
+      { id: 'ringkasan', label: 'Ringkasan laba',  href: '#/laporan' },
+      { id: 'servis',    label: 'Servis',          href: '#/laporan/servis' },
+      { id: 'pembelian', label: 'Pembelian',       href: '#/laporan/pembelian' },
+      { id: 'stok',      label: 'Nilai stok',      href: '#/laporan/stok' },
+      { id: 'teknisi',   label: 'Bagian teknisi',  href: '#/laporan/teknisi' }
+  ] },
   { id: 'pengaturan', label: 'Pengaturan', icon: 'gear', sub: [
       { id: 'pembayaran',  label: 'Pembayaran',          href: '#/pengaturan' },
       { id: 'tampilan',    label: 'Tampilan',            href: '#/pengaturan/tampilan' },
@@ -416,7 +422,7 @@ function renderHalaman() {
     if (param === 'penyesuaian') return viewStokPenyesuaian();
     return viewStokDaftar();
   }
-  if (halaman === 'laporan') return viewBelumAda('Laporan');
+  if (halaman === 'laporan') return viewLaporan(param);
   if (halaman === 'pengaturan') {
     if (param === 'tampilan') return viewTampilan();
     if (param === 'persentase') return viewPersentase();
@@ -2574,6 +2580,261 @@ async function viewStokPenyesuaian() {
   });
 
   muat();
+}
+
+
+/* =====================================================
+   LAPORAN
+   ===================================================== */
+let PERIODE = null;
+const periodeAktif = () => {
+  if (!PERIODE) { const h = hariIni(); PERIODE = { dari: h.slice(0, 8) + '01', sampai: h }; }
+  return PERIODE;
+};
+function presetPeriode(kunci) {
+  const h = hariIni();
+  const y = Number(h.slice(0, 4)), m = Number(h.slice(5, 7));
+  const pad = (n) => String(n).padStart(2, '0');
+  if (kunci === 'hari') return { dari: h, sampai: h };
+  if (kunci === 'bulan') return { dari: `${y}-${pad(m)}-01`, sampai: h };
+  if (kunci === 'lalu') {
+    const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+    return { dari: `${py}-${pad(pm)}-01`, sampai: `${py}-${pad(pm)}-${pad(new Date(py, pm, 0).getDate())}` };
+  }
+  return { dari: `${y}-01-01`, sampai: h };
+}
+
+function unduhCsv(nama, judulKolom, baris) {
+  const sel = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const isi = [judulKolom, ...baris].map((r) => r.map(sel).join(',')).join('\r\n');
+  const blob = new Blob(['﻿' + isi], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${nama}-${hariIni()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const kotakRingkas = (judul, nilai, kelas = '') => `<div><span>${judul}</span><b class="${kelas}">${nilai}</b></div>`;
+
+// Kerangka umum: tab, filter periode, area hasil. `muat(periode)` mengisi #hasilLaporan.
+function kerangkaLaporan(aktif, judul, { periode = true, muat }) {
+  content.innerHTML = `
+    <h1 class="judul-halaman">Laporan</h1>
+    ${subTabs(aktif, 'laporan')}
+    <div class="card">
+      <div class="blok-judul"><h2 style="margin:0">${judul}</h2>
+        <button class="btn ghost small" type="button" id="btnCsv" hidden>Unduh CSV</button></div>
+      ${periode ? `
+      <div class="periode">
+        <div class="chips">
+          <button type="button" class="btn ghost small" data-p="hari">Hari ini</button>
+          <button type="button" class="btn ghost small" data-p="bulan">Bulan ini</button>
+          <button type="button" class="btn ghost small" data-p="lalu">Bulan lalu</button>
+          <button type="button" class="btn ghost small" data-p="tahun">Tahun ini</button>
+        </div>
+        <label>Dari<input type="date" id="pDari"></label>
+        <label>Sampai<input type="date" id="pSampai"></label>
+      </div>` : ''}
+      <div id="hasilLaporan" class="muted" style="margin-top:14px">Memuat...</div>
+    </div>`;
+  const csv = document.getElementById('btnCsv');
+  let dataCsv = null;
+  csv.addEventListener('click', () => { if (dataCsv) unduhCsv(dataCsv.nama, dataCsv.kolom, dataCsv.baris); });
+  const api = {
+    box: document.getElementById('hasilLaporan'),
+    csv(nama, kolom, baris) { dataCsv = { nama, kolom, baris }; csv.hidden = !baris.length; }
+  };
+  const jalankan = async () => {
+    api.box.className = 'muted';
+    api.box.textContent = 'Memuat...';
+    csv.hidden = true;
+    try { await muat(periodeAktif(), api); } catch (e) { tampilkanError(api.box, e); }
+  };
+  if (periode) {
+    const dari = document.getElementById('pDari'), sampai = document.getElementById('pSampai');
+    const isiInput = () => { dari.value = periodeAktif().dari; sampai.value = periodeAktif().sampai; };
+    isiInput();
+    content.querySelector('.chips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-p]');
+      if (!b) return;
+      PERIODE = presetPeriode(b.dataset.p);
+      isiInput();
+      jalankan();
+    });
+    const ubah = () => {
+      if (!dari.value || !sampai.value) return;
+      if (dari.value > sampai.value) return toast('Tanggal "Dari" tidak boleh setelah "Sampai"');
+      PERIODE = { dari: dari.value, sampai: sampai.value };
+      jalankan();
+    };
+    dari.addEventListener('change', ubah);
+    sampai.addEventListener('change', ubah);
+  }
+  jalankan();
+}
+
+const teksPeriode = (p) => `${tglIndo(p.dari)} - ${tglIndo(p.sampai)}`;
+
+async function ambilServisLaporan(p) {
+  const { data, error } = await db.from('servis')
+    .select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,hpp,ongkir,profit,teknisi,bagian_teknisi,tanggal_cancel')
+    .gte('tanggal_masuk', p.dari).lte('tanggal_masuk', p.sampai)
+    .order('tanggal_masuk', { ascending: true }).limit(5000);
+  if (error) throw error;
+  const semua = data || [];
+  return { aktif: semua.filter((r) => !r.tanggal_cancel), batal: semua.filter((r) => r.tanggal_cancel).length };
+}
+const jumlahF = (rows, f) => rows.reduce((t, r) => t + Number(r[f] || 0), 0);
+
+function viewLaporan(param) {
+  if (param === 'servis') return laporanServis();
+  if (param === 'pembelian') return laporanPembelian();
+  if (param === 'stok') return laporanStok();
+  if (param === 'teknisi') return laporanTeknisi();
+  return laporanRingkasan();
+}
+
+/* ---------- Ringkasan laba ---------- */
+function laporanRingkasan() {
+  kerangkaLaporan('ringkasan', 'Ringkasan laba', {
+    async muat(p, api) {
+      const [sv, pb] = await Promise.all([
+        ambilServisLaporan(p),
+        db.from('pembelian').select('total').gte('tanggal', p.dari).lte('tanggal', p.sampai).limit(5000)
+      ]);
+      if (pb.error) throw pb.error;
+      const r = sv.aktif;
+      const omzet = jumlahF(r, 'biaya'), hpp = jumlahF(r, 'hpp'), ongkir = jumlahF(r, 'ongkir');
+      const profit = jumlahF(r, 'profit'), bagian = jumlahF(r, 'bagian_teknisi');
+      const beli = jumlahF(pb.data || [], 'total');
+      const perHari = {};
+      r.forEach((x) => {
+        const h = perHari[x.tanggal_masuk] || (perHari[x.tanggal_masuk] = { n: 0, omzet: 0, profit: 0 });
+        h.n += 1; h.omzet += Number(x.biaya || 0); h.profit += Number(x.profit || 0);
+      });
+      const hari = Object.keys(perHari).sort();
+      api.box.className = '';
+      api.box.innerHTML = `
+        <p class="muted" style="margin:0">Periode ${esc(teksPeriode(p))}. Servis dihitung berdasarkan tanggal masuk; yang dibatalkan tidak dihitung${sv.batal ? ` (${sv.batal} dibatalkan)` : ''}.</p>
+        <div class="ringkas">
+          ${kotakRingkas('Jumlah servis', r.length)}
+          ${kotakRingkas('Omzet (biaya servis)', rupiah(omzet))}
+          ${kotakRingkas('HPP sparepart', rupiah(hpp))}
+          ${kotakRingkas('Ongkir', rupiah(ongkir))}
+          ${kotakRingkas('Profit', rupiah(profit))}
+          ${kotakRingkas('Bagian teknisi', rupiah(bagian))}
+          ${kotakRingkas('Laba toko', rupiah(profit - bagian), profit - bagian < 0 ? 'stok-rendah' : '')}
+          ${kotakRingkas('Pembelian barang', rupiah(beli))}
+        </div>
+        ${hari.length ? `<div class="tablewrap"><table>
+          <thead><tr><th>Tanggal</th><th class="num">Servis</th><th class="num">Omzet</th><th class="num">Profit</th></tr></thead>
+          <tbody>${hari.map((h) => `<tr><td>${tglIndo(h)}</td><td class="num">${perHari[h].n}</td><td class="num">${rupiah(perHari[h].omzet)}</td><td class="num">${rupiah(perHari[h].profit)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th>Total</th><th class="num">${r.length}</th><th class="num">${rupiah(omzet)}</th><th class="num">${rupiah(profit)}</th></tr></tfoot>
+        </table></div>` : '<p class="muted">Tidak ada servis pada periode ini.</p>'}`;
+      api.csv('ringkasan-harian', ['Tanggal', 'Servis', 'Omzet', 'Profit'],
+        hari.map((h) => [h, perHari[h].n, perHari[h].omzet, perHari[h].profit]));
+    }
+  });
+}
+
+/* ---------- Laporan servis ---------- */
+function laporanServis() {
+  kerangkaLaporan('servis', 'Laporan servis', {
+    async muat(p, api) {
+      const sv = await ambilServisLaporan(p);
+      const r = sv.aktif;
+      api.box.className = '';
+      api.box.innerHTML = r.length ? `
+        <div class="tablewrap"><table>
+          <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th class="num">Biaya</th><th class="num">HPP</th><th class="num">Ongkir</th><th class="num">Profit</th><th>Teknisi</th><th class="num">Bagian</th></tr></thead>
+          <tbody>${r.map((x) => `<tr><td>${tglIndo(x.tanggal_masuk)}</td><td>${esc(x.nama_customer)}</td><td>${esc(namaHp(x))}<br><span class="muted">${esc(x.kerusakan)}</span></td>
+            <td class="num">${rupiah(x.biaya)}</td><td class="num">${rupiah(x.hpp)}</td><td class="num">${rupiah(x.ongkir)}</td><td class="num">${rupiah(x.profit)}</td>
+            <td>${esc(x.teknisi || '-')}</td><td class="num">${rupiah(x.bagian_teknisi)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="3">Total (${r.length} servis)</th><th class="num">${rupiah(jumlahF(r, 'biaya'))}</th><th class="num">${rupiah(jumlahF(r, 'hpp'))}</th><th class="num">${rupiah(jumlahF(r, 'ongkir'))}</th><th class="num">${rupiah(jumlahF(r, 'profit'))}</th><th></th><th class="num">${rupiah(jumlahF(r, 'bagian_teknisi'))}</th></tr></tfoot>
+        </table></div>
+        <p class="muted" style="margin:8px 0 0">Periode ${esc(teksPeriode(p))}${sv.batal ? `. ${sv.batal} servis dibatalkan tidak ditampilkan.` : '.'}</p>`
+        : '<p class="muted">Tidak ada servis pada periode ini.</p>';
+      api.csv('laporan-servis', ['Tanggal', 'Customer', 'HP', 'Kerusakan', 'Biaya', 'HPP', 'Ongkir', 'Profit', 'Teknisi', 'Bagian teknisi'],
+        r.map((x) => [x.tanggal_masuk, x.nama_customer, namaHp(x), x.kerusakan, x.biaya, x.hpp, x.ongkir, x.profit, x.teknisi || '', x.bagian_teknisi]));
+    }
+  });
+}
+
+/* ---------- Laporan pembelian ---------- */
+function laporanPembelian() {
+  kerangkaLaporan('pembelian', 'Laporan pembelian', {
+    async muat(p, api) {
+      const { data, error } = await db.from('pembelian').select('no_pembelian,tanggal,supplier,total')
+        .gte('tanggal', p.dari).lte('tanggal', p.sampai).order('tanggal', { ascending: true }).limit(5000);
+      if (error) throw error;
+      const r = data || [];
+      api.box.className = '';
+      api.box.innerHTML = r.length ? `
+        <div class="tablewrap"><table>
+          <thead><tr><th>Tanggal</th><th>No pembelian</th><th>Supplier</th><th class="num">Total</th></tr></thead>
+          <tbody>${r.map((x) => `<tr><td>${tglIndo(x.tanggal)}</td><td>${esc(x.no_pembelian)}</td><td>${esc(x.supplier)}</td><td class="num">${rupiah(x.total)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="3">Total (${r.length} pembelian)</th><th class="num">${rupiah(jumlahF(r, 'total'))}</th></tr></tfoot>
+        </table></div>` : '<p class="muted">Tidak ada pembelian pada periode ini.</p>';
+      api.csv('laporan-pembelian', ['Tanggal', 'No pembelian', 'Supplier', 'Total'], r.map((x) => [x.tanggal, x.no_pembelian, x.supplier, x.total]));
+    }
+  });
+}
+
+/* ---------- Nilai stok ---------- */
+function laporanStok() {
+  kerangkaLaporan('stok', 'Nilai stok saat ini', {
+    periode: false,
+    async muat(p, api) {
+      const r = (await muatBarang(true)).filter((b) => Number(b.stok) !== 0 || stokRendah(b));
+      const nilai = (b) => Math.max(0, Number(b.stok)) * Number(b.harga_beli);
+      const total = r.reduce((t, b) => t + nilai(b), 0);
+      api.box.className = '';
+      api.box.innerHTML = `
+        <div class="ringkas">
+          ${kotakRingkas('Jenis barang', r.length)}
+          ${kotakRingkas('Total nilai stok (harga beli)', rupiah(total))}
+          ${kotakRingkas('Stok hampir habis', r.filter(stokRendah).length, r.some(stokRendah) ? 'stok-rendah' : '')}
+        </div>
+        ${r.length ? `<div class="tablewrap"><table>
+          <thead><tr><th>Barang</th><th class="num">Stok</th><th class="num">Harga beli</th><th class="num">Nilai stok</th><th class="num">Harga jual</th></tr></thead>
+          <tbody>${r.map((b) => `<tr><td>${esc(b.nama)}<br><span class="muted">${esc(b.kategori || '-')}</span></td>
+            <td class="num ${stokRendah(b) ? 'stok-rendah' : ''}">${Number(b.stok)} ${esc(b.satuan)}</td>
+            <td class="num">${rupiah(b.harga_beli)}</td><td class="num">${rupiah(nilai(b))}</td><td class="num">${rupiah(b.harga_jual)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="3">Total</th><th class="num">${rupiah(total)}</th><th></th></tr></tfoot>
+        </table></div>` : '<p class="muted">Belum ada barang dengan stok.</p>'}`;
+      api.csv('nilai-stok', ['Barang', 'Kategori', 'Stok', 'Satuan', 'Harga beli', 'Nilai stok', 'Harga jual'],
+        r.map((b) => [b.nama, b.kategori || '', b.stok, b.satuan, b.harga_beli, nilai(b), b.harga_jual]));
+    }
+  });
+}
+
+/* ---------- Bagian teknisi ---------- */
+function laporanTeknisi() {
+  kerangkaLaporan('teknisi', 'Bagian teknisi', {
+    async muat(p, api) {
+      const sv = await ambilServisLaporan(p);
+      const per = {};
+      sv.aktif.forEach((x) => {
+        const k = x.teknisi || 'Tanpa teknisi';
+        const t = per[k] || (per[k] = { n: 0, omzet: 0, profit: 0, bagian: 0 });
+        t.n += 1; t.omzet += Number(x.biaya || 0); t.profit += Number(x.profit || 0); t.bagian += Number(x.bagian_teknisi || 0);
+      });
+      const nama = Object.keys(per).sort();
+      api.box.className = '';
+      api.box.innerHTML = nama.length ? `
+        <div class="tablewrap"><table>
+          <thead><tr><th>Teknisi</th><th class="num">Servis</th><th class="num">Omzet</th><th class="num">Profit</th><th class="num">Bagian teknisi</th></tr></thead>
+          <tbody>${nama.map((k) => `<tr><td>${esc(k)}</td><td class="num">${per[k].n}</td><td class="num">${rupiah(per[k].omzet)}</td><td class="num">${rupiah(per[k].profit)}</td><td class="num">${rupiah(per[k].bagian)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th>Total</th><th class="num">${sv.aktif.length}</th><th class="num">${rupiah(jumlahF(sv.aktif, 'biaya'))}</th><th class="num">${rupiah(jumlahF(sv.aktif, 'profit'))}</th><th class="num">${rupiah(jumlahF(sv.aktif, 'bagian_teknisi'))}</th></tr></tfoot>
+        </table></div>
+        <p class="muted" style="margin:8px 0 0">Periode ${esc(teksPeriode(p))}. Bagian = persentase teknisi x profit yang berlaku saat servis dicatat.</p>`
+        : '<p class="muted">Tidak ada servis pada periode ini.</p>';
+      api.csv('bagian-teknisi', ['Teknisi', 'Servis', 'Omzet', 'Profit', 'Bagian teknisi'], nama.map((k) => [k, per[k].n, per[k].omzet, per[k].profit, per[k].bagian]));
+    }
+  });
 }
 
 
