@@ -21,6 +21,9 @@ const IKON = {
   pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+  unduh: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  kolom: '<path d="M4 6h9M4 12h6M4 18h9"/><circle cx="17.5" cy="14.5" r="2.5"/><path d="M17.5 10v2M17.5 17v2M13 14.5h2M20 14.5h2"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'
 };
 const ikon = (k) => `<svg class="ik" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[k] || ''}</svg>`;
@@ -842,10 +845,9 @@ const kodeTeks = (v) => (v ? esc(v) : '<span class="muted">-</span>');
 
 // kolom: [{ t, sort(r) -> nilai, num, kelas, sel(r, i) -> html }]
 function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahAwal = 'desc' }) {
-  let idx = urutAwal, arah = arahAwal, terakhir = [];
-  function gambar(rows) {
-    terakhir = rows;
-    let data = rows.slice();
+  let idx = urutAwal, arah = arahAwal, terakhir = [], sembunyi = new Set();
+  function terurut(rows) {
+    const data = rows.slice();
     if (idx >= 0 && kolom[idx] && kolom[idx].sort) {
       const f = kolom[idx].sort, d = arah === 'asc' ? 1 : -1;
       data.sort((a, b) => {
@@ -854,14 +856,20 @@ function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahA
           ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'id', { numeric: true })) * d;
       });
     }
+    return data;
+  }
+  function gambar(rows) {
+    terakhir = rows;
+    const data = terurut(rows);
+    const kol = kolom.map((k, i) => [k, i]).filter(([, i]) => !sembunyi.has(i));
     box.className = '';
     if (!data.length) { box.innerHTML = kosong || '<p class="muted">Tidak ada data.</p>'; return; }
     box.innerHTML = `<div class="tablewrap"><table class="tbl-ref">
-      <thead><tr><th class="c-no">No</th>${kolom.map((k, i) => `<th class="${k.num ? 'num' : ''} ${k.sort ? 'urut' : ''}" ${k.sort ? `data-urut="${i}"` : ''}>${k.t}${k.sort
+      <thead><tr><th class="c-no">No</th>${kol.map(([k, i]) => `<th class="${k.num ? 'num' : ''} ${k.sort ? 'urut' : ''}" ${k.sort ? `data-urut="${i}"` : ''}>${k.t}${k.sort
         ? `<span class="srt"><i class="${idx === i && arah === 'asc' ? 'on' : ''}">&#9650;</i><i class="${idx === i && arah === 'desc' ? 'on' : ''}">&#9660;</i></span>` : ''}</th>`).join('')}${aksi ? '<th class="c-aksi">Aksi</th>' : ''}</tr></thead>
       <tbody>${data.map((r, n) => `<tr>
         <td class="c-no">${n + 1}</td>
-        ${kolom.map((k) => `<td class="${k.num ? 'num' : ''} ${k.kelas || ''}">${k.sel(r, n)}</td>`).join('')}
+        ${kol.map(([k]) => `<td class="${k.num ? 'num' : ''} ${k.kelas || ''}">${k.sel(r, n)}</td>`).join('')}
         ${aksi ? `<td class="c-aksi">${aksi(r)}</td>` : ''}</tr>`).join('')}</tbody></table></div>${catatan ? `<p class="muted" style="margin:8px 0 0">${catatan}</p>` : ''}`;
   }
   box.addEventListener('click', (e) => {
@@ -871,7 +879,61 @@ function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahA
     if (idx === i) arah = arah === 'asc' ? 'desc' : 'asc'; else { idx = i; arah = 'asc'; }
     gambar(terakhir);
   });
-  return { gambar };
+  // Unduh data yang sedang tampil (urutan & kolom sesuai layar) sebagai CSV
+  function ekspor(namaFile) {
+    const teks = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/\s+/g, ' ').trim(); };
+    const kol = kolom.filter((k, i) => !sembunyi.has(i));
+    const baris = [['No', ...kol.map((k) => teks(k.t))],
+      ...terurut(terakhir).map((r, n) => [n + 1, ...kol.map((k) => teks(k.sel(r, n)))])];
+    const csv = '﻿' + baris.map((b) => b.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = namaFile;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return baris.length - 1;
+  }
+  return { gambar, ekspor, sembunyikan: (set) => { sembunyi = set; gambar(terakhir); } };
+}
+
+// Toolbar gaya referensi: tombol atur kolom (kiri); Ekspor + kotak cari + tombol filter (kanan)
+const barTabel = ({ idCari, placeholder, namaKolom, filterHtml = '' }) => `
+  <div class="bar-tabel">
+    <div class="pop-wrap">
+      <button type="button" class="ik-btn kotak" id="btnKolom" title="Atur kolom" aria-label="Atur kolom">${ikon('kolom')}</button>
+      <div class="pop-kolom" id="popKolom" hidden>
+        <div class="pk-judul">Tampilkan kolom</div>
+        ${namaKolom.map((t, i) => `<label class="cekitem"><input type="checkbox" data-kolom="${i}" checked> ${esc(t)}</label>`).join('')}
+      </div>
+    </div>
+    <span class="spasi"></span>
+    <button type="button" class="btn ghost ekspor" id="btnEkspor">${ikon('unduh')} Ekspor</button>
+    <div class="cari-gabung">
+      <span class="cari-ik">${ikon('search')}</span>
+      <input id="${idCari}" type="search" placeholder="${esc(placeholder)}">
+      <button type="button" class="filter-btn" id="btnFilter" title="Filter" aria-label="Filter">${ikon('filter')}</button>
+    </div>
+  </div>
+  <div class="panel-filter" id="panelFilter" hidden>${filterHtml}</div>`;
+
+function pasangBarTabel(tbl, namaFile) {
+  const pop = document.getElementById('popKolom');
+  const panel = document.getElementById('panelFilter');
+  const btnFilter = document.getElementById('btnFilter');
+  document.getElementById('btnKolom').addEventListener('click', (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; });
+  const luar = (e) => {
+    if (!document.body.contains(pop)) { document.removeEventListener('click', luar); return; }
+    if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true;
+  };
+  document.addEventListener('click', luar);
+  pop.addEventListener('change', () => {
+    tbl.sembunyikan(new Set([...pop.querySelectorAll('input[data-kolom]')].filter((c) => !c.checked).map((c) => Number(c.dataset.kolom))));
+  });
+  btnFilter.addEventListener('click', () => { panel.hidden = !panel.hidden; btnFilter.classList.toggle('aktif', !panel.hidden); });
+  document.getElementById('btnEkspor').addEventListener('click', () => {
+    const n = tbl.ekspor(namaFile + '-' + hariIni() + '.csv');
+    toast(n ? n + ' baris diunduh' : 'Tidak ada data untuk diekspor');
+  });
 }
 
 /* ---------- Jendela kecil (modal) ---------- */
@@ -2543,11 +2605,14 @@ async function viewStokDaftar() {
         </div>
       </form>
 
-      <div class="filter">
-        <input id="cariBarang" type="search" placeholder="Cari nama atau kategori">
-        <label class="cekitem"><input type="checkbox" id="hanyaRendah"> Stok hampir habis saja</label>
-      </div>
-      <div id="listBarang" style="margin-top:12px" class="muted">Memuat...</div>
+      ${barTabel({
+        idCari: 'cariBarang', placeholder: 'Cari kode, nama, atau kategori',
+        namaKolom: ['Kode', 'Nama barang', 'Kategori', 'Stok', 'Min', 'Harga beli', 'Harga jual'],
+        filterHtml: `<label class="cekitem"><input type="checkbox" id="hanyaRendah"> Stok hampir habis saja</label>
+          <label>Kategori <select id="filterKategori"><option value="">Semua</option></select></label>
+          <label>Status <select id="filterAktif"><option value="">Semua</option><option value="1">Aktif</option><option value="0">Nonaktif</option></select></label>`
+      })}
+      <div id="listBarang" class="muted">Memuat...</div>
     </div>`;
 
   const form = document.getElementById('formBarang');
@@ -2576,35 +2641,45 @@ async function viewStokDaftar() {
   document.getElementById('btnBarangBaru').addEventListener('click', () => bukaForm(null));
   document.getElementById('barangBatal').addEventListener('click', tutupForm);
 
+  const qtyTeks = (b) => `<span class="${b.aktif && stokRendah(b) ? 'stok-rendah' : 'qty-biru'}">${Number(b.stok)} ${esc(String(b.satuan).toUpperCase())}</span>${b.aktif && stokRendah(b) ? '<br><span class="hint">hampir habis</span>' : ''}`;
+  const tbl = tabelRef(box, {
+    urutAwal: 0, arahAwal: 'asc',
+    kolom: [
+      { t: 'Kode', sort: (b) => b.kode || '', sel: (b) => kodeTeks(b.kode) },
+      { t: 'Nama barang', sort: (b) => b.nama.toLowerCase(), kelas: 'rata-kiri', sel: (b) => `${esc(b.nama)}${b.aktif ? '' : ' <span class="badge batal">Nonaktif</span>'}` },
+      { t: 'Kategori', sort: (b) => (b.kategori || '').toLowerCase(), sel: (b) => esc(b.kategori || '-') },
+      { t: 'Stok', num: true, sort: (b) => Number(b.stok), sel: qtyTeks },
+      { t: 'Min', num: true, sort: (b) => Number(b.stok_min), sel: (b) => Number(b.stok_min) },
+      { t: 'Harga beli', num: true, sort: (b) => Number(b.harga_beli), sel: (b) => rupiah(b.harga_beli) },
+      { t: 'Harga jual', num: true, sort: (b) => Number(b.harga_jual), sel: (b) => rupiah(b.harga_jual) }
+    ],
+    aksi: (b) => aksiIkon(b.id),
+    kosong: '<p class="muted">Tidak ada barang yang cocok. Klik "+ Barang baru", atau barang akan dibuat otomatis saat input Pembelian.</p>'
+  });
+  pasangBarTabel(tbl, 'daftar-barang');
+
   function gambar() {
     const kata = document.getElementById('cariBarang').value.trim().toLowerCase();
     const rendah = document.getElementById('hanyaRendah').checked;
+    const kat = document.getElementById('filterKategori').value;
+    const akt = document.getElementById('filterAktif').value;
     const tampil = rows.filter((b) => {
       if (rendah && !(b.aktif && stokRendah(b))) return false;
-      return !kata || b.nama.toLowerCase().includes(kata) || String(b.kategori || '').toLowerCase().includes(kata);
+      if (kat && (b.kategori || '') !== kat) return false;
+      if (akt && String(b.aktif ? 1 : 0) !== akt) return false;
+      return !kata || b.nama.toLowerCase().includes(kata) || String(b.kategori || '').toLowerCase().includes(kata)
+        || String(b.kode || '').toLowerCase().includes(kata);
     });
-    box.className = '';
-    box.innerHTML = tampil.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>No</th><th>Barang</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Harga beli</th><th class="num">Harga jual</th><th></th></tr></thead>
-        <tbody>${tampil.map((b, i) => `<tr>
-          <td>${i + 1}</td>
-          <td>${esc(b.nama)}${b.aktif ? '' : ' <span class="badge batal">Nonaktif</span>'}<br><span class="muted">${esc(b.kategori || '-')}</span></td>
-          <td class="num ${b.aktif && stokRendah(b) ? 'stok-rendah' : ''}">${Number(b.stok)} ${esc(b.satuan)}${b.aktif && stokRendah(b) ? '<br><span class="hint">hampir habis</span>' : ''}</td>
-          <td class="num">${Number(b.stok_min)}</td>
-          <td class="num">${rupiah(b.harga_beli)}</td>
-          <td class="num">${rupiah(b.harga_jual)}</td>
-          <td class="act">
-            <button class="btn ghost small" data-ubah="${esc(b.id)}">Ubah</button>
-            <button class="btn danger small" data-hapus="${esc(b.id)}">Hapus</button>
-          </td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted">Belum ada barang. Klik "+ Barang baru", atau barang akan dibuat otomatis saat input Pembelian.</p>';
+    tbl.gambar(tampil);
   }
 
   async function muat() {
     try { rows = await muatBarang(false); } catch (e) { return tampilkanError(box, e); }
     const kategori = [...new Set(rows.map((b) => b.kategori).filter(Boolean))].sort();
     document.getElementById('dlKategori').innerHTML = kategori.map((k) => `<option value="${esc(k)}"></option>`).join('');
+    const fk = document.getElementById('filterKategori'), pilih = fk.value;
+    fk.innerHTML = '<option value="">Semua</option>' + kategori.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+    fk.value = pilih;
     gambar();
   }
 
@@ -2653,8 +2728,19 @@ async function viewStokDaftar() {
   });
 
   box.addEventListener('click', async (e) => {
+    const lihat = e.target.closest('[data-lihat]');
     const ubah = e.target.closest('[data-ubah]');
     const hapus = e.target.closest('[data-hapus]');
+    if (lihat) {
+      const b = rows.find((x) => x.id === lihat.dataset.lihat);
+      if (!b) return;
+      modalDetail('Detail barang', [
+        ['Kode', esc(b.kode || '-')], ['Nama barang', esc(b.nama)], ['Kategori', esc(b.kategori || '-')],
+        ['Stok', `${Number(b.stok)} ${esc(b.satuan)}`], ['Stok minimum', Number(b.stok_min)],
+        ['Harga beli', rupiah(b.harga_beli)], ['Harga jual', rupiah(b.harga_jual)],
+        ['Status', b.aktif ? 'Aktif' : 'Nonaktif']]);
+      return;
+    }
     if (ubah) { bukaForm(rows.find((x) => x.id === ubah.dataset.ubah)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     if (hapus) {
       const b = rows.find((x) => x.id === hapus.dataset.hapus);
@@ -2669,8 +2755,8 @@ async function viewStokDaftar() {
       muat();
     }
   });
-  document.getElementById('cariBarang').addEventListener('input', gambar);
-  document.getElementById('hanyaRendah').addEventListener('change', gambar);
+  ['cariBarang'].forEach((i) => document.getElementById(i).addEventListener('input', gambar));
+  ['hanyaRendah', 'filterKategori', 'filterAktif'].forEach((i) => document.getElementById(i).addEventListener('change', gambar));
   muat();
 }
 
@@ -2680,52 +2766,56 @@ async function viewStokRiwayat() {
     <h1>Stok</h1>
     ${subTabs('riwayat', 'stok')}
     <div class="card">
-      <h2>Riwayat stok masuk dan keluar</h2>
-      <div class="filter">
-        <input id="cariRiwayat" type="search" placeholder="Cari nama barang atau keterangan">
-        <select id="filterJenis">
+      <div class="blok-judul"><h2 style="margin:0">Riwayat stok masuk dan keluar</h2></div>
+      ${barTabel({
+        idCari: 'cariRiwayat', placeholder: 'Cari kode, nama barang, atau keterangan',
+        namaKolom: ['Tanggal', 'Kode', 'Nama barang', 'Jenis', 'Jumlah', 'Keterangan'],
+        filterHtml: `<label>Jenis <select id="filterJenis">
           <option value="">Semua jenis</option>
           ${Object.entries(JENIS_MUTASI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
-        </select>
-      </div>
-      <div id="listRiwayat" style="margin-top:12px" class="muted">Memuat...</div>
+        </select></label>`
+      })}
+      <div id="listRiwayat" class="muted">Memuat...</div>
     </div>`;
 
   const box = document.getElementById('listRiwayat');
   let rows = [];
   let peta = {};
 
+  const tbl = tabelRef(box, {
+    urutAwal: 0, arahAwal: 'desc',
+    kolom: [
+      { t: 'Tanggal', sort: (r) => r.tanggal, sel: (r) => tglIndo(r.tanggal) },
+      { t: 'Kode', sort: (r) => (peta[r.barang_id] || {}).kode || '', sel: (r) => kodeTeks((peta[r.barang_id] || {}).kode) },
+      { t: 'Nama barang', sort: (r) => ((peta[r.barang_id] || {}).nama || '').toLowerCase(), kelas: 'rata-kiri', sel: (r) => esc(peta[r.barang_id] ? peta[r.barang_id].nama : '(barang dihapus)') },
+      { t: 'Jenis', sort: (r) => JENIS_MUTASI[r.jenis] || r.jenis, sel: (r) => esc(JENIS_MUTASI[r.jenis] || r.jenis) },
+      { t: 'Jumlah', num: true, sort: (r) => Number(r.qty), sel: (r) => {
+        const q = Number(r.qty), b = peta[r.barang_id];
+        return `<span class="${q >= 0 ? 'plus' : 'minus'}">${q > 0 ? '+' : ''}${q} ${esc(b ? String(b.satuan).toUpperCase() : '')}</span>`;
+      } },
+      { t: 'Keterangan', kelas: 'rata-kiri', sel: (r) => esc(r.keterangan || '-') }
+    ],
+    kosong: '<p class="muted">Tidak ada riwayat stok yang cocok.</p>',
+    catatan: 'Menampilkan maksimal 300 catatan terbaru. Riwayat tidak bisa diubah; koreksi lewat Stok > Penyesuaian stok.'
+  });
+  pasangBarTabel(tbl, 'riwayat-stok');
+
   function gambar() {
     const kata = document.getElementById('cariRiwayat').value.trim().toLowerCase();
     const jenis = document.getElementById('filterJenis').value;
-    const tampil = rows.filter((r) => {
+    tbl.gambar(rows.filter((r) => {
       if (jenis && r.jenis !== jenis) return false;
       if (!kata) return true;
       const b = peta[r.barang_id];
-      return (b && b.nama.toLowerCase().includes(kata)) || String(r.keterangan || '').toLowerCase().includes(kata);
-    });
-    box.className = '';
-    box.innerHTML = tampil.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Barang</th><th>Jenis</th><th class="num">Jumlah</th><th>Keterangan</th></tr></thead>
-        <tbody>${tampil.map((r) => {
-          const b = peta[r.barang_id];
-          const q = Number(r.qty);
-          return `<tr>
-            <td>${tglIndo(r.tanggal)}</td>
-            <td>${esc(b ? b.nama : '(barang dihapus)')}</td>
-            <td>${esc(JENIS_MUTASI[r.jenis] || r.jenis)}</td>
-            <td class="num ${q >= 0 ? 'plus' : 'minus'}">${q > 0 ? '+' : ''}${q} ${esc(b ? b.satuan : '')}</td>
-            <td>${esc(r.keterangan || '-')}</td></tr>`;
-        }).join('')}</tbody></table></div>
-      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 300 catatan terbaru.</p>`
-      : '<p class="muted">Belum ada riwayat stok.</p>';
+      return (b && (b.nama.toLowerCase().includes(kata) || String(b.kode || '').toLowerCase().includes(kata)))
+        || String(r.keterangan || '').toLowerCase().includes(kata);
+    }));
   }
 
   const [m, b] = await Promise.all([
     db.from('mutasi_stok').select('*')
       .order('tanggal', { ascending: false }).order('created_at', { ascending: false }).limit(300),
-    db.from('barang').select('id,nama,satuan')
+    db.from('barang').select('id,kode,nama,satuan')
   ]);
   if (m.error || b.error) return tampilkanError(box, m.error || b.error);
   rows = m.data || [];
