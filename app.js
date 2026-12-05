@@ -1016,23 +1016,25 @@ async function viewServisDaftar() {
 
 async function viewServis(idUbah) {
   content.innerHTML = `
-    <h1>Servis</h1>
+    <h1 class="judul-halaman" id="judulForm">Catat Transaksi Servis</h1>
     ${subTabs(idUbah ? 'daftar' : 'catat')}
-    <div class="card">
-      <h2 id="judulForm">Servis baru</h2>
-      <form id="formServis" autocomplete="off">
+    <form id="formServis" class="ref" autocomplete="off">
 
-        <div class="blok">
-          <div class="blok-judul">
-            <h3>1. Data customer</h3>
-            <button class="btn green small" type="button" id="btnCustBaru">+ Customer baru</button>
-          </div>
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab aktif" data-tab="umum" role="tab">Umum</button>
+          <button type="button" class="tab" data-tab="kunci" role="tab">PIN / Pola</button>
+        </div>
+
+        <div class="tabpane" data-pane="umum">
+          <div class="info-biru"><span>Pilih customer lebih dulu. Ketik nomor atau nama; bila belum ada, tambahkan customer baru.</span>
+            <button class="btn green small" type="button" id="btnCustBaru">+ Customer baru</button></div>
 
           <div id="boxCustBaru" class="custbaru" hidden>
-            <div class="grid">
+            <div class="grid4">
               <label>Nama customer<input id="cbNama"></label>
               <label>Kontak (WhatsApp)<input id="cbHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx"></label>
-              <label class="full">Alamat<input id="cbAlamat"></label>
+              <label class="span2">Alamat<input id="cbAlamat"></label>
             </div>
             <div class="error" id="cbError" hidden></div>
             <div class="row">
@@ -1041,25 +1043,22 @@ async function viewServis(idUbah) {
             </div>
           </div>
 
-          <div class="grid">
-            <label class="full">Nama konsumen <span class="wajib">*</span>
+          <div class="grid4">
+            <label class="span2"><span>Nama konsumen <span class="wajib">*</span></span>
               <input id="custPilih" list="daftarCust" placeholder="Ketik atau pilih customer"></label>
             <datalist id="daftarCust"></datalist>
             <label>Alamat<input id="custAlamat" readonly></label>
             <label>Kontak (WhatsApp)<input id="custHp" readonly></label>
-          </div>
-          <div id="riwayat"></div>
-        </div>
-
-        <div class="blok">
-          <h3>2. Data servis</h3>
-          <div class="grid">
             <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
             <label>Merk HP<input name="merk_hp" list="daftarMerk" required placeholder="contoh: Samsung"></label>
             <datalist id="daftarMerk">${['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo']
               .map((m) => `<option value="${m}"></option>`).join('')}</datalist>
             <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: A12"></label>
             <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
+          </div>
+          <div id="riwayat"></div>
+
+          <div class="grid4" style="margin-top:6px">
             <div class="full">
               <span class="lbl-teks">Kerusakan <span class="muted">(boleh pilih lebih dari satu)</span></span>
               <div class="cekgrid">
@@ -1079,8 +1078,7 @@ async function viewServis(idUbah) {
           </div>
         </div>
 
-        <div class="blok">
-          <h3>3. PIN atau pola kunci layar</h3>
+        <div class="tabpane" data-pane="kunci" hidden>
           <div class="cek">
             <label class="cekitem"><input type="radio" name="jenis_kunci" value="pin" checked> PIN / password</label>
             <label class="cekitem"><input type="radio" name="jenis_kunci" value="pola"> Pola</label>
@@ -1095,40 +1093,39 @@ async function viewServis(idUbah) {
             </div>
           </div>
         </div>
+      </div>
 
-        <div class="blok">
-          <div class="blok-judul">
-            <h3>4. Sparepart yang dipakai <span class="muted" style="font-weight:400">(stok berkurang otomatis)</span></h3>
-            <button class="btn ghost small" type="button" id="btnTambahSpare">+ Tambah sparepart</button>
-          </div>
-          <div id="boxSpare"></div>
-          <p class="hint muted" id="infoSpare" style="margin:6px 0 0"></p>
+      <div class="card">
+        <div class="blok-judul">
+          <h3 style="margin:0">Sparepart yang dipakai <span class="muted" style="font-weight:400">(stok berkurang otomatis)</span></h3>
         </div>
+        <div id="boxSpare"></div>
+        <div class="row"><button class="btn ghost small outline" type="button" id="btnTambahSpare">+ Tambah sparepart</button></div>
+        <p class="hint muted" id="infoSpare" style="margin:6px 0 0"></p>
 
-        <div class="blok">
-          <h3>5. Biaya, HPP, dan profit <span class="muted" style="font-weight:400">(boleh diisi nanti lewat Ubah)</span></h3>
-          <div class="grid">
-            <label>Biaya servis (Rp)<input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></label>
+        <div class="bawah">
+          <div class="kiri">
             <label>Garansi<input name="garansi" placeholder="contoh: 30 hari"></label>
-            <label>HPP servis (Rp)<input type="number" name="hpp" min="0" step="500" inputmode="numeric" value="0"></label>
-            <label>Ongkir servis (Rp)<input type="number" name="ongkir" min="0" step="500" inputmode="numeric" value="0"></label>
-            <label class="full">Teknisi<select name="teknisi"></select></label>
+            <label>Teknisi<select name="teknisi"></select></label>
+            <p class="hint muted" style="margin:0">HPP terisi otomatis dari harga beli sparepart. Boleh diubah manual; <a href="#" id="hppOtomatis">pakai hitungan otomatis lagi</a>. Ongkir dianggap biaya yang ditanggung toko. Biaya boleh diisi nanti lewat Ubah.</p>
           </div>
-          <p class="hint muted" style="margin:6px 0 0">HPP terisi otomatis dari harga beli sparepart. Boleh diubah manual; <a href="#" id="hppOtomatis">pakai hitungan otomatis lagi</a>. Ongkir dianggap biaya yang ditanggung toko.</p>
-          <div class="ringkas">
-            <div><span>Profit (biaya - HPP - ongkir)</span><b id="rgProfit">Rp 0</b></div>
-            <div><span id="rgPersenLabel">Bagian teknisi</span><b id="rgBagian">Rp 0</b></div>
-            <div><span>Laba toko</span><b id="rgLaba">Rp 0</b></div>
+          <div class="kanan total-panel">
+            <div class="tp-baris"><span>Biaya servis (Rp)</span><input type="number" name="biaya" min="0" step="500" inputmode="numeric" value="0"></div>
+            <div class="tp-baris"><span>HPP servis (Rp)</span><input type="number" name="hpp" min="0" step="500" inputmode="numeric" value="0"></div>
+            <div class="tp-baris"><span>Ongkir servis (Rp)</span><input type="number" name="ongkir" min="0" step="500" inputmode="numeric" value="0"></div>
+            <div class="tp-baris"><span>Profit</span><div class="ro"><b id="rgProfit">Rp 0</b></div></div>
+            <div class="tp-baris"><span id="rgPersenLabel">Bagian teknisi</span><div class="ro"><b id="rgBagian">Rp 0</b></div></div>
+            <div class="tp-baris tp-total"><span>Laba toko</span><div class="ro"><b id="rgLaba">Rp 0</b></div></div>
           </div>
         </div>
+      </div>
 
-        <div class="error" id="formError" hidden></div>
-        <div class="row">
-          <button class="btn" type="submit" id="btnSimpan">Simpan</button>
-          <button class="btn ghost" type="button" id="btnBatal" hidden>Batal ubah</button>
-        </div>
-      </form>
-    </div>
+      <div class="error" id="formError" hidden></div>
+      <div class="aksi-tengah">
+        <button class="btn ghost" type="button" id="btnBatal">Batal</button>
+        <button class="btn" type="submit" id="btnSimpan">Simpan</button>
+      </div>
+    </form>
     `;
 
   const form = document.getElementById('formServis');
@@ -1360,8 +1357,8 @@ async function viewServis(idUbah) {
     isiInfo(null);
     boxCustBaru.hidden = true;
     cbError.hidden = true;
-    document.getElementById('judulForm').textContent = 'Servis baru';
-    document.getElementById('btnBatal').hidden = true;
+    document.getElementById('judulForm').textContent = 'Catat Transaksi Servis';
+    if (typeof pilihTab === 'function') pilihTab('umum');
     boxRiwayat.innerHTML = '';
     formError.hidden = true;
   };
@@ -1491,7 +1488,20 @@ async function viewServis(idUbah) {
     }
   });
 
-  document.getElementById('btnBatal').addEventListener('click', () => { location.hash = '#/servis/daftar'; });
+  document.getElementById('btnBatal').addEventListener('click', () => {
+    if (editId) location.hash = '#/servis/daftar';
+    else { resetForm(); formError.hidden = true; }
+  });
+
+  /* Tab Umum / PIN-Pola */
+  const pilihTab = (nama) => {
+    content.querySelectorAll('.tab').forEach((b) => b.classList.toggle('aktif', b.dataset.tab === nama));
+    content.querySelectorAll('.tabpane').forEach((p) => { p.hidden = p.dataset.pane !== nama; });
+  };
+  content.querySelector('.tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (b) pilihTab(b.dataset.tab);
+  });
 
   /* Mode ubah: isi form dari transaksi yang dipilih di Daftar transaksi */
   async function bukaUbah(id) {
@@ -1533,8 +1543,7 @@ async function viewServis(idUbah) {
     form.hpp.value = r.hpp || 0;
     hitungProfit();
     pilihCustomer(customers.find((c) => c.id === r.customer_id) || null);
-    document.getElementById('judulForm').textContent = 'Ubah transaksi servis';
-    document.getElementById('btnBatal').hidden = false;
+    document.getElementById('judulForm').textContent = 'Ubah Transaksi Servis';
   }
 
   (async () => {
