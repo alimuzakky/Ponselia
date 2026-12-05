@@ -8,6 +8,7 @@
 const IKON = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14" r="1"/>',
   cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 11.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 7H6"/>',
   box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
@@ -29,6 +30,7 @@ const MENU = [
       { id: 'nota',   label: 'Nota servis',     href: '#/servis/nota' }
   ] },
   { id: 'pembelian',  label: 'Pembelian',  icon: 'cart' },
+  { id: 'pengeluaran', label: 'Pengeluaran', icon: 'wallet' },
   { id: 'stok',       label: 'Stok',       icon: 'box', sub: [
       { id: 'daftar',      label: 'Daftar barang',     href: '#/stok' },
       { id: 'riwayat',     label: 'Riwayat stok',      href: '#/stok/riwayat' },
@@ -40,6 +42,7 @@ const MENU = [
       { id: 'servis',    label: 'Servis',          href: '#/laporan/servis' },
       { id: 'kerusakan', label: 'Kerusakan',       href: '#/laporan/kerusakan' },
       { id: 'pembelian', label: 'Pembelian',       href: '#/laporan/pembelian' },
+      { id: 'pengeluaran', label: 'Pengeluaran',   href: '#/laporan/pengeluaran' },
       { id: 'stok',      label: 'Nilai stok',      href: '#/laporan/stok' },
       { id: 'teknisi',   label: 'Bagian teknisi',  href: '#/laporan/teknisi' }
   ] },
@@ -47,6 +50,7 @@ const MENU = [
       { id: 'pembayaran',  label: 'Pembayaran',          href: '#/pengaturan' },
       { id: 'tampilan',    label: 'Tampilan',            href: '#/pengaturan/tampilan' },
       { id: 'persentase',  label: 'Persentase teknisi',  href: '#/pengaturan/persentase' },
+      { id: 'kategori',    label: 'Kategori pengeluaran', href: '#/pengaturan/kategori' },
       { id: 'nota',        label: 'Nota',                href: '#/pengaturan/nota' }
   ] }
 ];
@@ -433,6 +437,7 @@ function renderHalaman() {
     if (param === 'ubah' && param2) return viewServis(param2);
     return viewServis();
   }
+  if (halaman === 'pengeluaran') return viewPengeluaran();
   if (halaman === 'customer') return param ? viewCustomerDetail(param) : viewCustomerList();
   if (halaman === 'pembelian') {
     if (param === 'baru') return viewPembelianForm();
@@ -449,6 +454,7 @@ function renderHalaman() {
   if (halaman === 'pengaturan') {
     if (param === 'tampilan') return viewTampilan();
     if (param === 'persentase') return viewPersentase();
+    if (param === 'kategori') return viewKategoriPengeluaran();
     if (param === 'nota') return viewPengNota();
     return viewPembayaran();
   }
@@ -505,13 +511,14 @@ async function viewDashboard() {
   const lalu = bln === 1 ? kunciBulan(thn - 1, 12) : kunciBulan(thn, bln - 1);
   const awalData = (bln === 1 ? `${thn - 1}-12` : `${thn}-01`) + '-01';
 
-  const [sv, beli, terbaru, barang, berjalan] = await Promise.all([
+  const [sv, beli, terbaru, barang, berjalan, keluarQ] = await Promise.all([
     db.from('servis').select('customer_id,tanggal_masuk,biaya,profit,hpp,ongkir,bagian_teknisi,tanggal_cancel').gte('tanggal_masuk', awalData).limit(5000),
     db.from('pembelian').select('tanggal,total').gte('tanggal', lalu + '-01').limit(2000),
     db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp,kerusakan,biaya,profit,tanggal_cancel')
       .order('tanggal_masuk', { ascending: false }).order('created_at', { ascending: false }).limit(5),
     db.from('barang').select('id,nama,satuan,stok,stok_min').eq('aktif', true),
-    db.from('servis').select('id').is('tanggal_selesai', null).is('tanggal_cancel', null).limit(5000)
+    db.from('servis').select('id').is('tanggal_selesai', null).is('tanggal_cancel', null).limit(5000),
+    db.from('pengeluaran').select('tanggal,jumlah').gte('tanggal', lalu + '-01').limit(5000)
   ]);
   const dash = document.getElementById('dash');
   if (sv.error || terbaru.error) return tampilkanError(dash, sv.error || terbaru.error);
@@ -526,6 +533,8 @@ async function viewDashboard() {
   const bLalu = (beli.data || []).filter((r) => String(r.tanggal).slice(0, 7) === lalu);
   const daftarBarang = barang.error ? [] : (barang.data || []);
   const menipis = daftarBarang.filter(stokRendah).sort((a, b) => Number(a.stok) - Number(b.stok));
+  const kIni = (keluarQ.error ? [] : (keluarQ.data || [])).filter((r) => String(r.tanggal).slice(0, 7) === ini);
+  const kLalu = (keluarQ.error ? [] : (keluarQ.data || [])).filter((r) => String(r.tanggal).slice(0, 7) === lalu);
   const nBerjalan = berjalan.error ? 0 : (berjalan.data || []).length;
 
   const omzet = jml(rIni, 'biaya'), omzetL = jml(rLalu, 'biaya');
@@ -549,6 +558,14 @@ async function viewDashboard() {
     kartuStat('Customer aktif', unik(rIni), { c: 'oranye', isi: isi(unik(rIni), unik(rLalu)) }, bandingkan(unik(rIni), unik(rLalu), angka), '#/customer'),
     kartuStat('Stok hampir habis', `<span class="${menipis.length ? 'stok-rendah' : ''}">${menipis.length}</span>`,
       { c: 'merah', isi: daftarBarang.length ? (menipis.length / daftarBarang.length) * 100 : 0 }, `Dari ${daftarBarang.length} barang aktif`, '#/stok')
+  ].join('');
+
+  const keluarIni = jml(kIni, 'jumlah'), keluarLalu = jml(kLalu, 'jumlah');
+  const bersih = profit - jml(rIni, 'bagian_teknisi') - keluarIni;
+  const bersihL = profitL - jml(rLalu, 'bagian_teknisi') - keluarLalu;
+  const kartu3 = [
+    kartuStat('Pengeluaran', rupiah(keluarIni), { c: 'merah', isi: isi(keluarIni, keluarLalu) }, bandingkan(keluarIni, keluarLalu, rupiah), '#/pengeluaran'),
+    kartuStat('Laba bersih', `<span class="${bersih < 0 ? 'stok-rendah' : ''}">${rupiah(bersih)}</span>`, { c: 'hijau', isi: isi(Math.max(0, bersih), Math.max(0, bersihL)) }, bandingkan(bersih, bersihL, rupiah), '#/laporan')
   ].join('');
 
   /* ----- Donat: rincian omzet bulan ini ----- */
@@ -604,6 +621,7 @@ async function viewDashboard() {
   dash.innerHTML = `
     <div class="stat-grid">${kartu1}</div>
     <div class="stat-grid">${kartu2}</div>
+    <div class="stat-grid">${kartu3}</div>
 
     <div class="chart-grid">
       <div class="card viz">
@@ -2755,6 +2773,7 @@ function viewLaporan(param) {
   if (param === 'servis') return laporanServis();
   if (param === 'kerusakan') return laporanKerusakan();
   if (param === 'pembelian') return laporanPembelian();
+  if (param === 'pengeluaran') return laporanPengeluaran();
   if (param === 'stok') return laporanStok();
   if (param === 'teknisi') return laporanTeknisi();
   return laporanRingkasan();
@@ -2764,11 +2783,14 @@ function viewLaporan(param) {
 function laporanRingkasan() {
   kerangkaLaporan('ringkasan', 'Ringkasan laba', {
     async muat(p, api) {
-      const [sv, pb] = await Promise.all([
+      const [sv, pb, pk] = await Promise.all([
         ambilServisLaporan(p),
-        db.from('pembelian').select('total').gte('tanggal', p.dari).lte('tanggal', p.sampai).limit(5000)
+        db.from('pembelian').select('total').gte('tanggal', p.dari).lte('tanggal', p.sampai).limit(5000),
+        db.from('pengeluaran').select('jumlah').gte('tanggal', p.dari).lte('tanggal', p.sampai).limit(5000)
       ]);
       if (pb.error) throw pb.error;
+      if (pk.error) throw pk.error;
+      const keluar = jumlahF(pk.data || [], 'jumlah');
       const r = sv.aktif;
       const omzet = jumlahF(r, 'biaya'), hpp = jumlahF(r, 'hpp'), ongkir = jumlahF(r, 'ongkir');
       const profit = jumlahF(r, 'profit'), bagian = jumlahF(r, 'bagian_teknisi');
@@ -2790,7 +2812,9 @@ function laporanRingkasan() {
           ${kotakRingkas('Profit', rupiah(profit))}
           ${kotakRingkas('Bagian teknisi', rupiah(bagian))}
           ${kotakRingkas('Laba toko', rupiah(profit - bagian), profit - bagian < 0 ? 'stok-rendah' : '')}
-          ${kotakRingkas('Pembelian barang', rupiah(beli))}
+          ${kotakRingkas('Pengeluaran operasional', rupiah(keluar))}
+          ${kotakRingkas('Laba bersih (laba toko - pengeluaran)', rupiah(profit - bagian - keluar), profit - bagian - keluar < 0 ? 'stok-rendah' : '')}
+          ${kotakRingkas('Pembelian barang (info)', rupiah(beli))}
         </div>
         ${hari.length ? `<div class="tablewrap"><table>
           <thead><tr><th>Tanggal</th><th class="num">Servis</th><th class="num">Omzet</th><th class="num">Profit</th></tr></thead>
@@ -2931,6 +2955,277 @@ function laporanTeknisi() {
         <p class="muted" style="margin:8px 0 0">Periode ${esc(teksPeriode(p))}. Bagian = persentase teknisi x profit yang berlaku saat servis dicatat.</p>`
         : '<p class="muted">Tidak ada servis pada periode ini.</p>';
       api.csv('bagian-teknisi', ['Teknisi', 'Servis', 'Omzet', 'Profit', 'Bagian teknisi'], nama.map((k) => [k, per[k].n, per[k].omzet, per[k].profit, per[k].bagian]));
+    }
+  });
+}
+
+
+/* =====================================================
+   PENGELUARAN
+   ===================================================== */
+async function muatKategoriPengeluaran() {
+  const { data, error } = await db.from('kategori_pengeluaran').select('id,nama').order('nama');
+  if (error) throw error;
+  return data || [];
+}
+
+async function viewPengeluaran() {
+  content.innerHTML = `
+    <h1 class="judul-halaman">Pengeluaran</h1>
+    <div class="card">
+      <div class="blok-judul">
+        <h2 style="margin:0">Pengeluaran operasional</h2>
+        <button class="btn small" type="button" id="btnBaruKeluar">+ Pengeluaran</button>
+      </div>
+      <p class="muted" style="margin-top:0">Untuk ganti rugi dan pengeluaran lain. Semuanya ditanggung toko, jadi mengurangi laba toko dan tidak mengurangi bagian teknisi. Untuk beli sparepart, pakai menu Pembelian.</p>
+
+      <form id="formKeluar" class="form-inline" hidden autocomplete="off">
+        <div class="grid">
+          <label>Tanggal<input type="date" name="tanggal" required></label>
+          <label>Kategori<select name="kategori" required></select></label>
+          <label>Jumlah (Rp)<input type="number" name="jumlah" min="0" step="500" inputmode="numeric" required></label>
+          <label>Terkait servis <span class="muted">(opsional, misal untuk ganti rugi)</span><select name="servis_id"></select></label>
+          <label class="full">Keterangan<input name="keterangan" placeholder="contoh: ganti LCD customer yang pecah saat dikerjakan"></label>
+        </div>
+        <div class="error" id="keluarError" hidden></div>
+        <div class="row">
+          <button class="btn" type="submit" id="keluarSimpan">Simpan</button>
+          <button class="btn ghost" type="button" id="keluarBatal">Batal</button>
+        </div>
+      </form>
+
+      <div class="periode">
+        <div class="chips">
+          <button type="button" class="btn ghost small" data-p="hari">Hari ini</button>
+          <button type="button" class="btn ghost small" data-p="bulan">Bulan ini</button>
+          <button type="button" class="btn ghost small" data-p="lalu">Bulan lalu</button>
+          <button type="button" class="btn ghost small" data-p="tahun">Tahun ini</button>
+        </div>
+        <label>Dari<input type="date" id="pDari"></label>
+        <label>Sampai<input type="date" id="pSampai"></label>
+        <label>Kategori<select id="fKategori"><option value="">Semua</option></select></label>
+      </div>
+      <div id="listKeluar" style="margin-top:14px" class="muted">Memuat...</div>
+    </div>`;
+
+  const form = document.getElementById('formKeluar');
+  const err = document.getElementById('keluarError');
+  const box = document.getElementById('listKeluar');
+  const dari = document.getElementById('pDari'), sampai = document.getElementById('pSampai');
+  const fKat = document.getElementById('fKategori');
+  let rows = [], kategori = [], servisList = [], editId = null;
+
+  const labelServis = (s) => `${tglIndo(s.tanggal_masuk)} - ${s.nama_customer} - ${namaHp(s)}`;
+  const isiDropdown = () => {
+    form.kategori.innerHTML = kategori.map((k) => `<option value="${esc(k.nama)}">${esc(k.nama)}</option>`).join('');
+    form.servis_id.innerHTML = '<option value="">- tidak terkait servis -</option>' +
+      servisList.map((s) => `<option value="${esc(s.id)}">${esc(labelServis(s))}</option>`).join('');
+  };
+  const tutup = () => { form.hidden = true; editId = null; err.hidden = true; };
+  function buka(r) {
+    editId = r ? r.id : null;
+    form.reset();
+    isiDropdown();
+    form.tanggal.value = r ? r.tanggal : hariIni();
+    if (r && !kategori.some((k) => k.nama === r.kategori)) {   // kategori lama yang sudah dihapus
+      form.kategori.insertAdjacentHTML('beforeend', `<option value="${esc(r.kategori)}">${esc(r.kategori)}</option>`);
+    }
+    if (r) {
+      form.kategori.value = r.kategori;
+      form.jumlah.value = r.jumlah;
+      form.keterangan.value = r.keterangan || '';
+      form.servis_id.value = r.servis_id || '';
+    }
+    err.hidden = true;
+    form.hidden = false;
+    form.jumlah.focus();
+  }
+  document.getElementById('btnBaruKeluar').addEventListener('click', () => buka(null));
+  document.getElementById('keluarBatal').addEventListener('click', tutup);
+
+  async function muat() {
+    box.className = 'muted';
+    box.textContent = 'Memuat...';
+    let q = db.from('pengeluaran').select('*').gte('tanggal', dari.value).lte('tanggal', sampai.value)
+      .order('tanggal', { ascending: false }).order('created_at', { ascending: false }).limit(1000);
+    if (fKat.value) q = q.eq('kategori', fKat.value);
+    const { data, error } = await q;
+    if (error) return tampilkanError(box, error);
+    rows = data || [];
+    const total = jumlahF(rows, 'jumlah');
+    box.className = '';
+    box.innerHTML = rows.length ? `
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th class="num">Jumlah</th><th></th></tr></thead>
+        <tbody>${rows.map((r) => {
+          const s = servisList.find((x) => x.id === r.servis_id);
+          return `<tr><td>${tglIndo(r.tanggal)}</td><td>${esc(r.kategori)}</td>
+            <td>${esc(r.keterangan || '-')}${s ? `<br><span class="muted">Servis: ${esc(labelServis(s))}</span>` : ''}</td>
+            <td class="num">${rupiah(r.jumlah)}</td>
+            <td class="act"><button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
+              <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button></td></tr>`;
+        }).join('')}</tbody>
+        <tfoot><tr><th colspan="3">Total (${rows.length} pengeluaran)</th><th class="num">${rupiah(total)}</th><th></th></tr></tfoot>
+      </table></div>` : '<p class="muted">Belum ada pengeluaran pada periode ini.</p>';
+  }
+
+  const isiPeriode = () => { dari.value = periodeAktif().dari; sampai.value = periodeAktif().sampai; };
+  content.querySelector('.chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-p]');
+    if (!b) return;
+    PERIODE = presetPeriode(b.dataset.p);
+    isiPeriode();
+    muat();
+  });
+  const ubahPeriode = () => {
+    if (!dari.value || !sampai.value) return;
+    if (dari.value > sampai.value) return toast('Tanggal "Dari" tidak boleh setelah "Sampai"');
+    PERIODE = { dari: dari.value, sampai: sampai.value };
+    muat();
+  };
+  dari.addEventListener('change', ubahPeriode);
+  sampai.addEventListener('change', ubahPeriode);
+  fKat.addEventListener('change', muat);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const jumlah = Number(form.jumlah.value);
+    if (!form.kategori.value) { err.textContent = 'Pilih kategori. Tambah kategori lewat Pengaturan > Kategori pengeluaran.'; err.hidden = false; return; }
+    if (!(jumlah >= 0) || form.jumlah.value === '') { err.textContent = 'Isi jumlah pengeluaran.'; err.hidden = false; return; }
+    const payload = {
+      tanggal: form.tanggal.value,
+      kategori: form.kategori.value,
+      keterangan: form.keterangan.value.trim() || null,
+      jumlah,
+      servis_id: form.servis_id.value || null
+    };
+    const btn = document.getElementById('keluarSimpan');
+    btn.disabled = true;
+    const res = editId ? await db.from('pengeluaran').update(payload).eq('id', editId)
+                       : await db.from('pengeluaran').insert(payload);
+    btn.disabled = false;
+    if (res.error) { err.textContent = 'Gagal menyimpan: ' + pesanError(res.error); err.hidden = false; return; }
+    toast('Pengeluaran tersimpan');
+    tutup();
+    muat();
+  });
+
+  box.addEventListener('click', async (e) => {
+    const ubah = e.target.closest('[data-ubah]');
+    const hapus = e.target.closest('[data-hapus]');
+    if (ubah) { buka(rows.find((x) => x.id === ubah.dataset.ubah)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if (hapus) {
+      const r = rows.find((x) => x.id === hapus.dataset.hapus);
+      if (!r || !confirm(`Hapus pengeluaran ${r.kategori} sebesar ${rupiah(r.jumlah)}?`)) return;
+      const { error } = await db.from('pengeluaran').delete().eq('id', r.id);
+      if (error) return toast('Gagal menghapus: ' + pesanError(error));
+      toast('Pengeluaran dihapus');
+      muat();
+    }
+  });
+
+  isiPeriode();
+  try {
+    const [k, s] = await Promise.all([
+      muatKategoriPengeluaran(),
+      db.from('servis').select('id,tanggal_masuk,nama_customer,merk_hp,tipe_hp').order('tanggal_masuk', { ascending: false }).limit(300)
+    ]);
+    kategori = k;
+    servisList = s.error ? [] : (s.data || []);
+  } catch (er) {
+    return tampilkanError(box, er);
+  }
+  fKat.innerHTML = '<option value="">Semua</option>' + kategori.map((k) => `<option value="${esc(k.nama)}">${esc(k.nama)}</option>`).join('');
+  isiDropdown();
+  muat();
+}
+
+/* ---------- Pengaturan > Kategori pengeluaran ---------- */
+async function viewKategoriPengeluaran() {
+  content.innerHTML = `
+    <h1>Pengaturan</h1>
+    ${subTabs('kategori', 'pengaturan')}
+    <div class="card">
+      <h2>Kategori pengeluaran</h2>
+      <p class="muted" style="margin-top:0">Daftar kategori yang muncul di menu Pengeluaran. Pengeluaran yang sudah tercatat tidak ikut terhapus bila kategorinya dihapus.</p>
+      <form id="formKat" class="form-inline" autocomplete="off">
+        <div class="grid">
+          <label>Kategori baru<input name="nama" required placeholder="contoh: Transportasi"></label>
+          <div style="align-self:end"><button class="btn" type="submit">Tambah</button></div>
+        </div>
+        <div class="error" id="katError" hidden></div>
+      </form>
+      <div id="listKat" style="margin-top:12px" class="muted">Memuat...</div>
+    </div>`;
+  const box = document.getElementById('listKat');
+  const form = document.getElementById('formKat');
+  const err = document.getElementById('katError');
+  async function muat() {
+    let rows;
+    try { rows = await muatKategoriPengeluaran(); } catch (e) { return tampilkanError(box, e); }
+    box.className = '';
+    box.innerHTML = rows.length ? `<div class="tablewrap"><table>
+      <thead><tr><th>No</th><th>Kategori</th><th></th></tr></thead>
+      <tbody>${rows.map((k, i) => `<tr><td>${i + 1}</td><td>${esc(k.nama)}</td>
+        <td class="act"><button class="btn danger small" data-hapus="${esc(k.id)}">Hapus</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">Belum ada kategori.</p>';
+    box.querySelectorAll('[data-hapus]').forEach((b) => b.addEventListener('click', async () => {
+      const k = rows.find((x) => x.id === b.dataset.hapus);
+      if (!k || !confirm(`Hapus kategori ${k.nama}?`)) return;
+      const { error } = await db.from('kategori_pengeluaran').delete().eq('id', k.id);
+      if (error) return toast('Gagal menghapus: ' + pesanError(error));
+      toast('Kategori dihapus');
+      muat();
+    }));
+  }
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const nama = form.nama.value.trim();
+    if (!nama) return;
+    const { error } = await db.from('kategori_pengeluaran').insert({ nama });
+    if (error) {
+      err.textContent = error.code === '23505' ? 'Kategori itu sudah ada.' : 'Gagal menyimpan: ' + pesanError(error);
+      err.hidden = false;
+      return;
+    }
+    form.reset();
+    toast('Kategori ditambahkan');
+    muat();
+  });
+  muat();
+}
+
+/* ---------- Laporan > Pengeluaran ---------- */
+function laporanPengeluaran() {
+  kerangkaLaporan('pengeluaran', 'Laporan pengeluaran', {
+    async muat(p, api) {
+      const { data, error } = await db.from('pengeluaran').select('tanggal,kategori,keterangan,jumlah')
+        .gte('tanggal', p.dari).lte('tanggal', p.sampai).order('tanggal', { ascending: true }).limit(5000);
+      if (error) throw error;
+      const r = data || [];
+      const total = jumlahF(r, 'jumlah');
+      const per = {};
+      r.forEach((x) => { per[x.kategori] = (per[x.kategori] || 0) + Number(x.jumlah || 0); });
+      const urut = Object.entries(per).sort((a, b) => b[1] - a[1]);
+      const maks = Math.max(1, ...urut.map((x) => x[1]));
+      api.box.className = '';
+      api.box.innerHTML = r.length ? `
+        <p class="muted" style="margin:0 0 12px">Periode ${esc(teksPeriode(p))}. Total pengeluaran <b>${rupiah(total)}</b> dari ${r.length} catatan.</p>
+        <div class="rank">${urut.map(([k, n]) => `
+          <div class="rank-baris rank-uang">
+            <span class="rank-nama">${esc(k)}</span>
+            <span class="rank-bar"><i style="width:${(n / maks) * 100}%" data-tip="${esc(k)}: ${rupiah(n)}"></i></span>
+            <span class="rank-nilai"><b>${rupiah(n)}</b> <span class="muted">(${total ? Math.round((n / total) * 100) : 0}%)</span></span>
+          </div>`).join('')}</div>
+        <h3 style="margin:20px 0 8px">Rincian</h3>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th class="num">Jumlah</th></tr></thead>
+          <tbody>${r.map((x) => `<tr><td>${tglIndo(x.tanggal)}</td><td>${esc(x.kategori)}</td><td>${esc(x.keterangan || '-')}</td><td class="num">${rupiah(x.jumlah)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="3">Total</th><th class="num">${rupiah(total)}</th></tr></tfoot>
+        </table></div>` : '<p class="muted">Tidak ada pengeluaran pada periode ini.</p>';
+      api.csv('laporan-pengeluaran', ['Tanggal', 'Kategori', 'Keterangan', 'Jumlah'], r.map((x) => [x.tanggal, x.kategori, x.keterangan || '', x.jumlah]));
     }
   });
 }
