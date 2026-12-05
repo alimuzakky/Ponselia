@@ -17,6 +17,10 @@ const IKON = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   link: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   collapse: '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'
 };
 const ikon = (k) => `<svg class="ik" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[k] || ''}</svg>`;
@@ -688,63 +692,55 @@ function statusServis(r) {
 
 async function viewStatusServis() {
   content.innerHTML = `
-    <h1 class="noprint">Servis</h1>
+    <h1 class="judul-halaman noprint">Status Servis</h1>
     ${subTabs('status')}
     <div class="card">
-      <div class="filter">
-        <input id="cariStatus" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
-        <select id="filterStatus">
+      ${kotakCari('cariStatus', 'Cari kode, nama, telepon, atau tipe HP', `<select id="filterStatus" class="filter-ref" aria-label="Filter status">
           <option value="">Semua status</option>
           <option value="tunggu">Menunggu</option>
           <option value="proses">Diproses</option>
           <option value="selesai">Selesai</option>
           <option value="batal">Dibatalkan</option>
-        </select>
-      </div>
-      <div id="listStatus" style="margin-top:12px" class="muted">Memuat...</div>
+        </select>`)}
+      <div id="listStatus" style="margin-top:14px" class="muted">Memuat...</div>
     </div>`;
 
   const box = document.getElementById('listStatus');
   let rows = [];
+  const sel = (r, field) => r[field]
+    ? `<input type="date" value="${esc(r[field])}" data-id="${esc(r.id)}" data-f="${field}">`
+    : `<input type="date" value="" data-id="${esc(r.id)}" data-f="${field}">
+       <button class="btn ghost small" data-hariini="${esc(r.id)}|${field}">Hari ini</button>`;
+  const tbl = tabelRef(box, {
+    urutAwal: 1, arahAwal: 'desc',
+    kolom: [
+      { t: 'Kode', sort: (r) => r.no_servis || '', sel: (r) => r.no_servis ? `<a class="kode" href="#/servis/nota/${esc(r.id)}">${esc(r.no_servis)}</a>` : '<span class="muted">-</span>' },
+      { t: 'Masuk', sort: (r) => r.tanggal_masuk, sel: (r) => tglIndo(r.tanggal_masuk) },
+      { t: 'Customer', sort: (r) => String(r.nama_customer).toLowerCase(), sel: (r) => `${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span>` },
+      { t: 'HP', sel: (r) => `${esc(namaHp(r))}<br><span class="muted">${esc(r.kerusakan)}</span>` },
+      { t: 'Status', sort: (r) => statusServis(r).teks, sel: (r) => stDot(statusServis(r)) },
+      { t: 'Proses', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_proses') },
+      { t: 'Cancel', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_cancel') },
+      { t: 'Selesai', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_selesai') }
+    ],
+    aksi: (r) => aksiIkon(r.id, ['lihat']),
+    kosong: '<p class="muted">Tidak ada servis yang cocok.</p>',
+    catatan: 'Menampilkan maksimal 200 servis terbaru. Tanggal bisa diubah langsung di kolomnya. Ikon mata membuka nota.'
+  });
 
   function gambar() {
     const kata = document.getElementById('cariStatus').value.trim().toLowerCase();
     const filter = document.getElementById('filterStatus').value;
-    const tampil = rows.filter((r) => {
+    tbl.gambar(rows.filter((r) => {
       if (filter && statusServis(r).kelas !== filter) return false;
       if (!kata) return true;
-      return [r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata));
-    });
-
-    const sel = (r, field) => r[field]
-      ? `<input type="date" value="${esc(r[field])}" data-id="${esc(r.id)}" data-f="${field}">`
-      : `<input type="date" value="" data-id="${esc(r.id)}" data-f="${field}">
-         <button class="btn ghost small" data-hariini="${esc(r.id)}|${field}">Hari ini</button>`;
-
-    box.className = '';
-    box.innerHTML = tampil.length ? `
-      <div class="tablewrap"><table class="tbl-status">
-        <thead><tr><th>Customer</th><th>HP</th><th>Status</th><th>Masuk</th><th>Proses</th><th>Cancel</th><th>Selesai</th><th></th></tr></thead>
-        <tbody>${tampil.map((r) => {
-          const st = statusServis(r);
-          return `<tr>
-            <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
-            <td>${esc(namaHp(r))}<br><span class="muted">${esc(r.kerusakan)}</span></td>
-            <td><span class="badge ${st.kelas}">${st.teks}</span></td>
-            <td>${tglIndo(r.tanggal_masuk)}</td>
-            <td class="tgl">${sel(r, 'tanggal_proses')}</td>
-            <td class="tgl">${sel(r, 'tanggal_cancel')}</td>
-            <td class="tgl">${sel(r, 'tanggal_selesai')}</td>
-            <td class="act"><a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a></td>
-          </tr>`;
-        }).join('')}</tbody></table></div>
-      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 200 servis terbaru. Tanggal bisa diubah langsung di kolomnya.</p>`
-      : '<p class="muted">Tidak ada servis yang cocok.</p>';
+      return [r.no_servis, r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata));
+    }));
   }
 
   async function muat() {
     const { data, error } = await db.from('servis')
-      .select('id,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,sparepart')
+      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,sparepart')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(200);
@@ -812,6 +808,8 @@ async function viewStatusServis() {
     if (inp) simpanTanggal(inp.dataset.id, inp.dataset.f, inp.value);
   });
   box.addEventListener('click', (e) => {
+    const lihat = e.target.closest('[data-lihat]');
+    if (lihat) { location.hash = '#/servis/nota/' + lihat.dataset.lihat; return; }
     const btn = e.target.closest('[data-hariini]');
     if (!btn) return;
     const [id, field] = btn.dataset.hariini.split('|');
@@ -821,6 +819,100 @@ async function viewStatusServis() {
   document.getElementById('filterStatus').addEventListener('change', gambar);
 
   muat();
+}
+
+/* =====================================================
+   KOMPONEN TABEL (gaya daftar: No, kode, tanggal, detail, aksi)
+   ===================================================== */
+const NAMA_AKSI = { lihat: 'Lihat', edit: 'Ubah', hapus: 'Hapus' };
+const IKON_AKSI = { lihat: 'eye', edit: 'pencil', hapus: 'trash' };
+const ATRIBUT_AKSI = { lihat: 'data-lihat', edit: 'data-ubah', hapus: 'data-hapus' };
+
+const aksiIkon = (id, daftar = ['lihat', 'edit', 'hapus']) => `<span class="aksi-ik">${daftar.map((a) =>
+  `<button type="button" class="ik-btn ${a === 'hapus' ? 'bahaya' : ''}" ${ATRIBUT_AKSI[a]}="${esc(id)}" title="${NAMA_AKSI[a]}" aria-label="${NAMA_AKSI[a]}">${ikon(IKON_AKSI[a])}</button>`).join('')}</span>`;
+
+const kotakCari = (id, placeholder, filterHtml = '') => `
+  <div class="bar-cari">
+    <div class="cari-ref"><span class="cari-ik">${ikon('search')}</span><input id="${id}" type="search" placeholder="${esc(placeholder)}"></div>
+    ${filterHtml}
+  </div>`;
+
+const stDot = (st) => `<span class="stdot ${st.kelas}">${st.teks}</span>`;
+const kodeTeks = (v) => (v ? esc(v) : '<span class="muted">-</span>');
+
+// kolom: [{ t, sort(r) -> nilai, num, kelas, sel(r, i) -> html }]
+function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahAwal = 'desc' }) {
+  let idx = urutAwal, arah = arahAwal, terakhir = [];
+  function gambar(rows) {
+    terakhir = rows;
+    let data = rows.slice();
+    if (idx >= 0 && kolom[idx] && kolom[idx].sort) {
+      const f = kolom[idx].sort, d = arah === 'asc' ? 1 : -1;
+      data.sort((a, b) => {
+        const x = f(a), y = f(b);
+        return (typeof x === 'number' && typeof y === 'number'
+          ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'id', { numeric: true })) * d;
+      });
+    }
+    box.className = '';
+    if (!data.length) { box.innerHTML = kosong || '<p class="muted">Tidak ada data.</p>'; return; }
+    box.innerHTML = `<div class="tablewrap"><table class="tbl-ref">
+      <thead><tr><th class="c-no">No</th>${kolom.map((k, i) => `<th class="${k.num ? 'num' : ''} ${k.sort ? 'urut' : ''}" ${k.sort ? `data-urut="${i}"` : ''}>${k.t}${k.sort
+        ? `<span class="srt"><i class="${idx === i && arah === 'asc' ? 'on' : ''}">&#9650;</i><i class="${idx === i && arah === 'desc' ? 'on' : ''}">&#9660;</i></span>` : ''}</th>`).join('')}${aksi ? '<th class="c-aksi">Aksi</th>' : ''}</tr></thead>
+      <tbody>${data.map((r, n) => `<tr>
+        <td class="c-no">${n + 1}</td>
+        ${kolom.map((k) => `<td class="${k.num ? 'num' : ''} ${k.kelas || ''}">${k.sel(r, n)}</td>`).join('')}
+        ${aksi ? `<td class="c-aksi">${aksi(r)}</td>` : ''}</tr>`).join('')}</tbody></table></div>${catatan ? `<p class="muted" style="margin:8px 0 0">${catatan}</p>` : ''}`;
+  }
+  box.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-urut]');
+    if (!th) return;
+    const i = Number(th.dataset.urut);
+    if (idx === i) arah = arah === 'asc' ? 'desc' : 'asc'; else { idx = i; arah = 'asc'; }
+    gambar(terakhir);
+  });
+  return { gambar };
+}
+
+/* ---------- Jendela kecil (modal) ---------- */
+function bukaModal(judul, isiHtml, { lebar = 460 } = {}) {
+  tutupModal();
+  const el = document.createElement('div');
+  el.className = 'modal-latar';
+  el.id = 'modalAktif';
+  el.innerHTML = `<div class="modal-kotak" style="max-width:${lebar}px" role="dialog" aria-modal="true">
+      <div class="modal-kepala"><h3>${esc(judul)}</h3><button type="button" class="ik-btn" data-tutup aria-label="Tutup">&times;</button></div>
+      <div class="modal-isi">${isiHtml}</div></div>`;
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-tutup]')) tutupModal(); });
+  document.body.appendChild(el);
+  return el;
+}
+function tutupModal() {
+  const el = document.getElementById('modalAktif');
+  if (el) el.remove();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupModal(); });
+
+const modalDetail = (judul, pasangan) => bukaModal(judul, `<table class="detail-tbl">${pasangan.map(([k, v]) =>
+  `<tr><td>${esc(k)}</td><td>${v === undefined || v === null || v === '' ? '-' : v}</td></tr>`).join('')}</table>
+  <div class="row"><button class="btn ghost" type="button" data-tutup>Tutup</button></div>`);
+
+// Nomor berikutnya per hari, mis. SV-20261205-003
+async function nomorBerikut(tabel, kolom, awalan, tanggal) {
+  const prefix = awalan + '-' + tanggal.replace(/-/g, '') + '-';
+  const { data } = await db.from(tabel).select(kolom).like(kolom, prefix + '%').order(kolom, { ascending: false }).limit(1);
+  const terakhir = data && data[0] ? Number(String(data[0][kolom]).slice(prefix.length)) || 0 : 0;
+  return prefix + String(terakhir + 1).padStart(3, '0');
+}
+// Simpan baris baru dengan kode otomatis; coba lagi sekali bila kode bentrok
+async function sisipDenganKode(tabel, kolom, awalan, tanggal, payload) {
+  for (let coba = 0; coba < 3; coba++) {
+    const kode = await nomorBerikut(tabel, kolom, awalan, tanggal);
+    const r = await db.from(tabel).insert({ ...payload, [kolom]: kode }).select('id').single();
+    if (!r.error) return { id: r.data.id, kode };
+    if (r.error.code !== '23505') throw r.error;
+  }
+  throw new Error('Kode transaksi bentrok, coba simpan sekali lagi.');
 }
 
 /* ---------- Servis > Nota servis ---------- */
@@ -893,106 +985,100 @@ async function viewNotaServis(id) {
 
 async function viewPilihNota() {
   content.innerHTML = `
-    <h1 class="noprint">Servis</h1>
+    <h1 class="judul-halaman noprint">Nota Servis</h1>
     ${subTabs('nota')}
     <div class="card">
-      <h2>Pilih servis untuk dibuatkan nota</h2>
-      <input id="cariNota" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
-      <div id="listNota" style="margin-top:12px" class="muted">Memuat...</div>
+      ${kotakCari('cariNota', 'Cari kode, nama, telepon, atau tipe HP')}
+      <div id="listNota" style="margin-top:14px" class="muted">Memuat...</div>
     </div>`;
 
   const box = document.getElementById('listNota');
   let rows = [];
-
-  function gambar() {
+  const tbl = tabelRef(box, {
+    urutAwal: 1, arahAwal: 'desc',
+    kolom: [
+      { t: 'Kode', sort: (r) => r.no_servis || '', sel: (r) => r.no_servis ? `<a class="kode" href="#/servis/nota/${esc(r.id)}">${esc(r.no_servis)}</a>` : '<span class="muted">-</span>' },
+      { t: 'Tanggal', sort: (r) => r.tanggal_masuk, sel: (r) => tglIndo(r.tanggal_masuk) },
+      { t: 'Customer', sort: (r) => String(r.nama_customer).toLowerCase(), sel: (r) => `${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span>` },
+      { t: 'HP', sel: (r) => esc(namaHp(r)) },
+      { t: 'Biaya', num: true, sort: (r) => Number(r.biaya), sel: (r) => rupiah(r.biaya) }
+    ],
+    aksi: (r) => aksiIkon(r.id, ['lihat']),
+    kosong: '<p class="muted">Tidak ada servis yang cocok.</p>',
+    catatan: 'Klik ikon mata untuk membuka nota, lalu cetak atau kirim lewat WhatsApp.'
+  });
+  const tampil = () => {
     const kata = document.getElementById('cariNota').value.trim().toLowerCase();
-    const tampil = rows.filter((r) => !kata ||
-      [r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata)));
-    box.className = '';
-    box.innerHTML = tampil.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th class="num">Biaya</th><th></th></tr></thead>
-        <tbody>${tampil.map((r) => `<tr>
-          <td>${tglIndo(r.tanggal_masuk)}</td>
-          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
-          <td>${esc(namaHp(r))}</td>
-          <td class="num">${rupiah(r.biaya)}</td>
-          <td class="act"><a class="btn small" href="#/servis/nota/${esc(r.id)}">Lihat nota</a></td>
-        </tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted">Tidak ada servis yang cocok.</p>';
-  }
+    tbl.gambar(rows.filter((r) => !kata ||
+      [r.no_servis, r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata))));
+  };
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lihat]');
+    if (b) location.hash = '#/servis/nota/' + b.dataset.lihat;
+  });
 
   const { data, error } = await db.from('servis')
-    .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,biaya')
+    .select('id,no_servis,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,biaya')
     .order('tanggal_masuk', { ascending: false })
     .order('created_at', { ascending: false })
-    .limit(100);
+    .limit(200);
   if (error) return tampilkanError(box, error);
   rows = data || [];
-  gambar();
-  document.getElementById('cariNota').addEventListener('input', gambar);
+  tampil();
+  document.getElementById('cariNota').addEventListener('input', tampil);
 }
 
 /* ---------- Servis > Daftar transaksi ---------- */
 async function viewServisDaftar() {
   content.innerHTML = `
-    <h1>Servis</h1>
+    <h1 class="judul-halaman">Daftar Transaksi Servis</h1>
     ${subTabs('daftar')}
     <div class="card">
-      <h2>Daftar transaksi servis</h2>
-      <input id="cari" type="search" placeholder="Cari nama, nomor telepon, atau tipe HP">
-      <div id="daftar" style="margin-top:12px" class="muted">Memuat...</div>
+      ${kotakCari('cari', 'Cari kode, nama, telepon, atau tipe HP')}
+      <div id="daftar" style="margin-top:14px" class="muted">Memuat...</div>
     </div>`;
+  const box = document.getElementById('daftar');
   let rowsDaftar = [];
+  const tbl = tabelRef(box, {
+    urutAwal: 1, arahAwal: 'desc',
+    kolom: [
+      { t: 'Kode', sort: (r) => r.no_servis || '', sel: (r) => r.no_servis ? `<a class="kode" href="#/servis/nota/${esc(r.id)}">${esc(r.no_servis)}</a>` : '<span class="muted">-</span>' },
+      { t: 'Tanggal', sort: (r) => r.tanggal_masuk, sel: (r) => tglIndo(r.tanggal_masuk) },
+      { t: 'Customer', sort: (r) => String(r.nama_customer).toLowerCase(), sel: (r) => `${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span>` },
+      { t: 'HP & kerusakan', sel: (r) => `${esc(namaHp(r))}<br><span class="muted">${esc(r.kerusakan)}</span>${Array.isArray(r.sparepart) && r.sparepart.length ? `<br><span class="muted">Sparepart: ${esc(r.sparepart.map((s) => `${s.nama} x${s.qty}`).join(', '))}</span>` : ''}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}` },
+      { t: 'Kunci', sel: (r) => kunciHtml(r) },
+      { t: 'Status', sort: (r) => statusServis(r).teks, sel: (r) => stDot(statusServis(r)) },
+      { t: 'Biaya', num: true, sort: (r) => Number(r.biaya), sel: (r) => rupiah(r.biaya) },
+      { t: 'Profit', num: true, sort: (r) => Number(r.profit), sel: (r) => `${rupiah(r.profit)}${r.teknisi ? `<br><span class="muted">${esc(r.teknisi)}: ${rupiah(r.bagian_teknisi)}</span>` : ''}` }
+    ],
+    aksi: (r) => aksiIkon(r.id),
+    kosong: '<p class="muted">Tidak ada transaksi servis.</p>',
+    catatan: 'Menampilkan maksimal 100 transaksi terbaru.'
+  });
 
   async function muatDaftar() {
-    const box = document.getElementById('daftar');
     const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
-
     let q = db.from('servis')
-      .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
+      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(100);
-    if (kata) q = q.or(`nama_customer.ilike.%${kata}%,no_hp.ilike.%${kata}%,merk_hp.ilike.%${kata}%,tipe_hp.ilike.%${kata}%`);
-
+    if (kata) q = q.or(`no_servis.ilike.%${kata}%,nama_customer.ilike.%${kata}%,no_hp.ilike.%${kata}%,merk_hp.ilike.%${kata}%,tipe_hp.ilike.%${kata}%`);
     const { data, error } = await q;
     if (error) return tampilkanError(box, error);
     rowsDaftar = data || [];
-
-    box.className = '';
-    box.innerHTML = rowsDaftar.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th>Kunci</th><th class="num">Biaya</th><th class="num">Profit</th><th></th></tr></thead>
-        <tbody>${rowsDaftar.map((r) => `<tr>
-          <td>${tglIndo(r.tanggal_masuk)}</td>
-          <td>${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span></td>
-          <td>${esc(namaHp(r))}${r.tanggal_cancel ? ' <span class="badge batal">Batal</span>' : ''}</td>
-          <td>${esc(r.kerusakan)}${Array.isArray(r.sparepart) && r.sparepart.length ? `<br><span class="muted">Sparepart: ${esc(r.sparepart.map((s) => `${s.nama} x${s.qty}`).join(', '))}</span>` : ''}${r.kelengkapan ? `<br><span class="muted">Kelengkapan: ${esc(r.kelengkapan)}</span>` : ''}</td>
-          <td>${kunciHtml(r)}</td>
-          <td class="num">${rupiah(r.biaya)}</td>
-          <td class="num">${rupiah(r.profit)}${r.teknisi ? `<br><span class="muted">${esc(r.teknisi)}: ${rupiah(r.bagian_teknisi)}</span>` : ''}</td>
-          <td class="act">
-            <a class="btn ghost small" href="#/servis/nota/${esc(r.id)}">Nota</a>
-            <button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
-            <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
-          </td></tr>`).join('')}
-        </tbody></table></div>
-      <p class="muted" style="margin:8px 0 0">Menampilkan maksimal 100 transaksi terbaru.</p>`
-      : '<p class="muted">Tidak ada transaksi servis.</p>';
+    tbl.gambar(rowsDaftar);
   }
 
-  document.getElementById('daftar').addEventListener('click', async (e) => {
+  box.addEventListener('click', async (e) => {
+    const lihat = e.target.closest('[data-lihat]');
     const ubah = e.target.closest('[data-ubah]');
     const hapus = e.target.closest('[data-hapus]');
-
-    if (ubah) {
-      location.hash = '#/servis/ubah/' + ubah.dataset.ubah;
-      return;
-    }
+    if (lihat) { location.hash = '#/servis/nota/' + lihat.dataset.lihat; return; }
+    if (ubah) { location.hash = '#/servis/ubah/' + ubah.dataset.ubah; return; }
     if (hapus) {
       const r = rowsDaftar.find((x) => x.id === hapus.dataset.hapus);
-      if (!r || !confirm(`Hapus transaksi servis ${r.nama_customer} (${namaHp(r)})?`)) return;
+      if (!r || !confirm(`Hapus transaksi servis ${r.no_servis || ''} ${r.nama_customer} (${namaHp(r)})?`)) return;
       try {
         await sinkronMutasi('servis', r.id, []);   // stok sparepart dikembalikan
         const { error } = await db.from('servis').delete().eq('id', r.id);
@@ -1010,7 +1096,6 @@ async function viewServisDaftar() {
     clearTimeout(timer);
     timer = setTimeout(muatDaftar, 300);
   });
-
   muatDaftar();
 }
 
@@ -1460,9 +1545,7 @@ async function viewServis(idUbah) {
         const res = await db.from('servis').update(payload).eq('id', editId);
         if (res.error) throw res.error;
       } else {
-        const res = await db.from('servis').insert(payload).select('id').single();
-        if (res.error) throw res.error;
-        sid = res.data.id;
+        sid = (await sisipDenganKode('servis', 'no_servis', 'SV', payload.tanggal_masuk, payload)).id;
       }
       await sinkronMutasi('servis', sid, Object.entries(keluar).map(([bid, q]) => ({
         tanggal: payload.tanggal_masuk,
@@ -1556,49 +1639,102 @@ async function viewServis(idUbah) {
 /* ---------- Data Customer ---------- */
 async function viewCustomerList() {
   content.innerHTML = `
-    <h1>Data Customer</h1>
+    <h1 class="judul-halaman">Data Customer</h1>
     <div class="card">
-      <input id="cariCust" type="search" placeholder="Cari nama atau nomor telepon">
-      <div id="listCust" style="margin-top:12px" class="muted">Memuat...</div>
+      ${kotakCari('cariCust', 'Cari nama, nomor telepon, atau alamat')}
+      <div id="listCust" style="margin-top:14px" class="muted">Memuat...</div>
     </div>`;
-
-  const [c, s] = await Promise.all([
-    db.from('customers').select('id,nama,no_hp').order('nama'),
-    db.from('servis').select('customer_id,biaya').limit(5000)
-  ]);
   const box = document.getElementById('listCust');
-  if (c.error || s.error) return tampilkanError(box, c.error || s.error);
-
+  let semua = [];
   const total = {};
-  (s.data || []).forEach((r) => {
-    const t = total[r.customer_id] || (total[r.customer_id] = { n: 0, biaya: 0 });
-    t.n += 1;
-    t.biaya += Number(r.biaya || 0);
-  });
-  const semua = c.data || [];
 
-  function gambar() {
+  const tbl = tabelRef(box, {
+    urutAwal: 0, arahAwal: 'asc',
+    kolom: [
+      { t: 'Nama', sort: (x) => x.nama.toLowerCase(), sel: (x) => `<a class="kode" href="#/customer/${esc(x.id)}">${esc(x.nama)}</a>` },
+      { t: 'No. telepon', sort: (x) => x.no_hp, sel: (x) => esc(x.no_hp) },
+      { t: 'Alamat', sel: (x) => esc(x.alamat || '-') },
+      { t: 'Jumlah servis', num: true, sort: (x) => (total[x.id] || { n: 0 }).n, sel: (x) => (total[x.id] || { n: 0 }).n },
+      { t: 'Total biaya', num: true, sort: (x) => (total[x.id] || { biaya: 0 }).biaya, sel: (x) => rupiah((total[x.id] || { biaya: 0 }).biaya) }
+    ],
+    aksi: (x) => aksiIkon(x.id),
+    kosong: '<p class="muted">Belum ada customer. Customer otomatis tersimpan saat membuat transaksi servis.</p>',
+    catatan: 'Ikon mata membuka riwayat servis customer.'
+  });
+  const tampil = () => {
     const kata = document.getElementById('cariCust').value.trim().toLowerCase();
-    const rows = semua.filter((x) => !kata || x.nama.toLowerCase().includes(kata) || x.no_hp.includes(kata));
-    box.className = '';
-    box.innerHTML = rows.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Nama</th><th>No. telepon</th><th class="num">Jumlah servis</th><th class="num">Total biaya</th></tr></thead>
-        <tbody>${rows.map((x) => {
-          const t = total[x.id] || { n: 0, biaya: 0 };
-          return `<tr class="klik" data-id="${esc(x.id)}"><td>${esc(x.nama)}</td><td>${esc(x.no_hp)}</td>
-            <td class="num">${t.n}</td><td class="num">${rupiah(t.biaya)}</td></tr>`;
-        }).join('')}</tbody></table></div>
-      <p class="muted" style="margin:8px 0 0">Klik nama customer untuk melihat riwayat servis.</p>`
-      : '<p class="muted">Belum ada customer. Customer otomatis tersimpan saat membuat transaksi servis.</p>';
-  }
-  gambar();
+    tbl.gambar(semua.filter((x) => !kata || x.nama.toLowerCase().includes(kata) || x.no_hp.includes(kata) ||
+      String(x.alamat || '').toLowerCase().includes(kata)));
+  };
 
-  document.getElementById('cariCust').addEventListener('input', gambar);
-  box.addEventListener('click', (e) => {
-    const tr = e.target.closest('tr[data-id]');
-    if (tr) location.hash = '#/customer/' + tr.dataset.id;
+  async function muat() {
+    const [c, s] = await Promise.all([
+      db.from('customers').select('id,nama,no_hp,alamat').order('nama'),
+      db.from('servis').select('customer_id,biaya').limit(5000)
+    ]);
+    if (c.error || s.error) return tampilkanError(box, c.error || s.error);
+    Object.keys(total).forEach((k) => delete total[k]);
+    (s.data || []).forEach((r) => {
+      const t = total[r.customer_id] || (total[r.customer_id] = { n: 0, biaya: 0 });
+      t.n += 1;
+      t.biaya += Number(r.biaya || 0);
+    });
+    semua = c.data || [];
+    tampil();
+  }
+
+  function formUbah(x) {
+    const el = bukaModal('Ubah customer', `
+      <form id="formCustUbah" autocomplete="off">
+        <div class="grid" style="grid-template-columns:1fr">
+          <label>Nama customer<input name="nama" required value="${esc(x.nama)}"></label>
+          <label>Kontak (WhatsApp)<input name="no_hp" type="tel" inputmode="tel" required value="${esc(x.no_hp)}"></label>
+          <label>Alamat<input name="alamat" value="${esc(x.alamat || '')}"></label>
+        </div>
+        <div class="error" id="cuError" hidden></div>
+        <div class="row"><button class="btn" type="submit">Simpan</button>
+          <button class="btn ghost" type="button" data-tutup>Batal</button></div>
+      </form>`);
+    const f = el.querySelector('#formCustUbah');
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = el.querySelector('#cuError');
+      err.hidden = true;
+      const nama = f.nama.value.trim(), hp = rapikanHp(f.no_hp.value);
+      if (!nama || hp.length < 8) { err.textContent = 'Isi nama dan nomor HP yang benar.'; err.hidden = false; return; }
+      const { error } = await db.from('customers').update({ nama, no_hp: hp, alamat: f.alamat.value.trim() || null }).eq('id', x.id);
+      if (error) {
+        err.textContent = error.code === '23505' ? 'Nomor HP itu sudah dipakai customer lain.' : 'Gagal menyimpan: ' + pesanError(error);
+        err.hidden = false;
+        return;
+      }
+      tutupModal();
+      toast('Customer diperbarui');
+      muat();
+    });
+  }
+
+  box.addEventListener('click', async (e) => {
+    const lihat = e.target.closest('[data-lihat]');
+    const ubah = e.target.closest('[data-ubah]');
+    const hapus = e.target.closest('[data-hapus]');
+    if (lihat) { location.hash = '#/customer/' + lihat.dataset.lihat; return; }
+    if (ubah) { const x = semua.find((r) => r.id === ubah.dataset.ubah); if (x) formUbah(x); return; }
+    if (hapus) {
+      const x = semua.find((r) => r.id === hapus.dataset.hapus);
+      if (!x) return;
+      if ((total[x.id] || { n: 0 }).n > 0) {
+        return toast(`${x.nama} masih punya ${(total[x.id]).n} riwayat servis, jadi tidak bisa dihapus.`);
+      }
+      if (!confirm(`Hapus customer ${x.nama}?`)) return;
+      const { error } = await db.from('customers').delete().eq('id', x.id);
+      if (error) return toast(error.code === '23503' ? 'Customer masih punya riwayat servis, tidak bisa dihapus.' : 'Gagal menghapus: ' + pesanError(error));
+      toast('Customer dihapus');
+      muat();
+    }
   });
+  document.getElementById('cariCust').addEventListener('input', tampil);
+  muat();
 }
 
 async function viewCustomerDetail(id) {
@@ -3014,7 +3150,8 @@ async function viewPengeluaran() {
         <label>Sampai<input type="date" id="pSampai"></label>
         <label>Kategori<select id="fKategori"><option value="">Semua</option></select></label>
       </div>
-      <div id="listKeluar" style="margin-top:14px" class="muted">Memuat...</div>
+      <div id="totalKeluar" class="total-keluar"></div>
+      <div id="listKeluar" style="margin-top:10px" class="muted">Memuat...</div>
     </div>`;
 
   const form = document.getElementById('formKeluar');
@@ -3025,6 +3162,21 @@ async function viewPengeluaran() {
   let rows = [], kategori = [], servisList = [], editId = null;
 
   const labelServis = (s) => `${tglIndo(s.tanggal_masuk)} - ${s.nama_customer} - ${namaHp(s)}`;
+  const tbl = tabelRef(box, {
+    urutAwal: 1, arahAwal: 'desc',
+    kolom: [
+      { t: 'Kode', sort: (r) => r.no_pengeluaran || '', sel: (r) => r.no_pengeluaran ? `<a class="kode" href="#" data-lihat="${esc(r.id)}">${esc(r.no_pengeluaran)}</a>` : '<span class="muted">-</span>' },
+      { t: 'Tanggal', sort: (r) => r.tanggal, sel: (r) => tglIndo(r.tanggal) },
+      { t: 'Kategori', sort: (r) => r.kategori, sel: (r) => esc(r.kategori) },
+      { t: 'Keterangan', sel: (r) => {
+          const s = servisList.find((x) => x.id === r.servis_id);
+          return `${esc(r.keterangan || '-')}${s ? `<br><span class="muted">Servis: ${esc(labelServis(s))}</span>` : ''}`;
+        } },
+      { t: 'Jumlah', num: true, sort: (r) => Number(r.jumlah), sel: (r) => rupiah(r.jumlah) }
+    ],
+    aksi: (r) => aksiIkon(r.id),
+    kosong: '<p class="muted">Belum ada pengeluaran pada periode ini.</p>'
+  });
   const isiDropdown = () => {
     form.kategori.innerHTML = kategori.map((k) => `<option value="${esc(k.nama)}">${esc(k.nama)}</option>`).join('');
     form.servis_id.innerHTML = '<option value="">- tidak terkait servis -</option>' +
@@ -3061,21 +3213,8 @@ async function viewPengeluaran() {
     const { data, error } = await q;
     if (error) return tampilkanError(box, error);
     rows = data || [];
-    const total = jumlahF(rows, 'jumlah');
-    box.className = '';
-    box.innerHTML = rows.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th class="num">Jumlah</th><th></th></tr></thead>
-        <tbody>${rows.map((r) => {
-          const s = servisList.find((x) => x.id === r.servis_id);
-          return `<tr><td>${tglIndo(r.tanggal)}</td><td>${esc(r.kategori)}</td>
-            <td>${esc(r.keterangan || '-')}${s ? `<br><span class="muted">Servis: ${esc(labelServis(s))}</span>` : ''}</td>
-            <td class="num">${rupiah(r.jumlah)}</td>
-            <td class="act"><button class="btn ghost small" data-ubah="${esc(r.id)}">Ubah</button>
-              <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button></td></tr>`;
-        }).join('')}</tbody>
-        <tfoot><tr><th colspan="3">Total (${rows.length} pengeluaran)</th><th class="num">${rupiah(total)}</th><th></th></tr></tfoot>
-      </table></div>` : '<p class="muted">Belum ada pengeluaran pada periode ini.</p>';
+    document.getElementById('totalKeluar').innerHTML = `Total pengeluaran periode ini: <b>${rupiah(jumlahF(rows, 'jumlah'))}</b> (${rows.length} catatan)`;
+    tbl.gambar(rows);
   }
 
   const isiPeriode = () => { dari.value = periodeAktif().dari; sampai.value = periodeAktif().sampai; };
@@ -3111,18 +3250,36 @@ async function viewPengeluaran() {
     };
     const btn = document.getElementById('keluarSimpan');
     btn.disabled = true;
-    const res = editId ? await db.from('pengeluaran').update(payload).eq('id', editId)
-                       : await db.from('pengeluaran').insert(payload);
+    let gagal = null;
+    try {
+      if (editId) {
+        const u = await db.from('pengeluaran').update(payload).eq('id', editId);
+        if (u.error) throw u.error;
+      } else {
+        await sisipDenganKode('pengeluaran', 'no_pengeluaran', 'PK', payload.tanggal, payload);
+      }
+    } catch (er) { gagal = er; }
     btn.disabled = false;
-    if (res.error) { err.textContent = 'Gagal menyimpan: ' + pesanError(res.error); err.hidden = false; return; }
+    if (gagal) { err.textContent = 'Gagal menyimpan: ' + pesanError(gagal); err.hidden = false; return; }
     toast('Pengeluaran tersimpan');
     tutup();
     muat();
   });
 
   box.addEventListener('click', async (e) => {
+    const lihat = e.target.closest('[data-lihat]');
     const ubah = e.target.closest('[data-ubah]');
     const hapus = e.target.closest('[data-hapus]');
+    if (lihat) {
+      e.preventDefault();
+      const r = rows.find((x) => x.id === lihat.dataset.lihat);
+      if (r) {
+        const s = servisList.find((x) => x.id === r.servis_id);
+        modalDetail('Detail pengeluaran', [['Kode', esc(r.no_pengeluaran || '-')], ['Tanggal', tglIndo(r.tanggal)], ['Kategori', esc(r.kategori)],
+          ['Jumlah', `<b>${rupiah(r.jumlah)}</b>`], ['Keterangan', esc(r.keterangan || '-')], ['Terkait servis', s ? esc(labelServis(s)) : '-']]);
+      }
+      return;
+    }
     if (ubah) { buka(rows.find((x) => x.id === ubah.dataset.ubah)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     if (hapus) {
       const r = rows.find((x) => x.id === hapus.dataset.hapus);
