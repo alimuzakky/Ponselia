@@ -388,3 +388,35 @@ a.kode:hover{text-decoration:underline}
 .modal-isi{padding:16px 18px}
 .detail-tbl td{padding:8px 4px;vertical-align:top;border:0}
 .detail-tbl td:first-child{color:var(--muted);width:130px}
+
+/* ---- Toolbar tabel (atur kolom, ekspor, cari + filter) ---- */
+.bar-tabel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.bar-tabel .spasi{flex:1}
+.ik-btn.kotak{border:1px solid var(--line);background:var(--card);height:40px;min-width:40px}
+.btn.ekspor{display:inline-flex;align-items:center;gap:8px;color:var(--accent);border-color:var(--accent);height:40px;margin:0}
+.btn.ekspor .ik{width:17px;height:17px}
+.cari-gabung{position:relative;display:flex;flex:0 1 380px;min-width:220px}
+.cari-gabung input{padding-left:38px;margin:0;border-radius:8px 0 0 8px;flex:1;min-width:0;height:40px}
+.filter-btn{border:1px solid var(--line);border-left:0;background:var(--card);color:var(--text);padding:0 12px;border-radius:0 8px 8px 0;cursor:pointer;display:grid;place-items:center;height:40px}
+.filter-btn:hover{color:var(--accent)}
+.filter-btn.aktif{color:var(--accent);background:var(--hover)}
+.filter-btn .ik{width:18px;height:18px}
+.panel-filter{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--kosong);margin-bottom:14px}
+.panel-filter label{display:flex;align-items:center;gap:8px;margin:0;font-size:.9rem}
+.panel-filter select{width:auto;margin:0}
+.pop-kolom{position:absolute;top:calc(100% + 6px);left:0;min-width:210px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:8px;z-index:40}
+.pop-kolom .pk-judul{font-size:.8rem;color:var(--muted);padding:4px 8px 6px}
+.pop-kolom label.cekitem{display:flex;align-items:center;gap:8px;padding:7px 8px;margin:0;border-radius:7px;cursor:pointer}
+.pop-kolom label.cekitem:hover{background:var(--hover)}
+.qty-biru{color:var(--accent);font-weight:500;white-space:nowrap}
+.tbl-ref td.rata-kiri{text-align:left}
+@media (max-width:640px){
+  .bar-tabel .spasi{display:none}
+  .cari-gabung{flex:1 1 100%;order:3}
+  .btn.ekspor{margin-left:auto}
+}
+span.plus{color:#15803d;font-weight:600}
+span.minus{color:#dc2626;font-weight:600}
+:root[data-theme="dark"] span.plus{color:#4ade80}
+:root[data-theme="dark"] span.minus{color:#f87171}
+.panel-filter label{flex-direction:row !important;color:var(--text)}
