@@ -342,3 +342,49 @@ form.ref .tbl-item th:last-child{border-radius:0 8px 8px 0}
 .aksi-tengah{display:flex;justify-content:center;gap:14px;margin:6px 0 28px}
 .aksi-tengah .btn{min-width:150px}
 .info-biru{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* ---- Tabel gaya daftar (No, kode, tanggal, aksi ikon) ---- */
+.bar-cari{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+.cari-ref{position:relative;flex:0 1 380px;min-width:200px;width:100%;max-width:420px}
+.cari-ref input{padding-left:38px;margin:0;border-radius:8px}
+.cari-ik{position:absolute;left:12px;top:50%;transform:translateY(-50%);line-height:0;color:var(--muted);pointer-events:none}
+.cari-ik .ik{width:17px;height:17px}
+.filter-ref{width:auto;border-radius:8px}
+.tbl-ref{border-collapse:separate;border-spacing:0}
+.tbl-ref thead th{background:var(--kosong);color:var(--text);text-transform:none;font-size:.88rem;font-weight:600;letter-spacing:0;text-align:center;padding:12px 10px;white-space:nowrap}
+.tbl-ref thead th:first-child{border-radius:8px 0 0 8px}
+.tbl-ref thead th:last-child{border-radius:0 8px 8px 0}
+.tbl-ref thead th.urut{cursor:pointer;user-select:none}
+.tbl-ref thead th.num{text-align:right}
+.tbl-ref td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl-ref tbody tr:hover{background:var(--hover)}
+.tbl-ref td.c-no,.tbl-ref th.c-no{width:44px;text-align:center}
+.tbl-ref td.c-aksi,.tbl-ref th.c-aksi{text-align:center;white-space:nowrap}
+.srt{display:inline-flex;flex-direction:column;margin-left:6px;vertical-align:middle;line-height:.7}
+.srt i{font-style:normal;font-size:.55rem;color:#9ca3af}
+.srt i.on{color:var(--accent)}
+a.kode{color:var(--accent);text-decoration:none;white-space:nowrap}
+a.kode:hover{text-decoration:underline}
+.aksi-ik{display:inline-flex;gap:4px}
+.ik-btn{display:inline-grid;place-items:center;min-width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--text);cursor:pointer;font-size:1.3rem;line-height:1}
+.ik-btn:hover{background:var(--hover);color:var(--accent)}
+.ik-btn.bahaya:hover{background:#fee2e2;color:#dc2626}
+:root[data-theme="dark"] .ik-btn.bahaya:hover{background:#4c1d1d;color:#f87171}
+.ik-btn .ik{width:19px;height:19px}
+.stdot{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.stdot::before{content:"";width:11px;height:11px;border-radius:50%;background:#9ca3af}
+.stdot.selesai::before{background:#52c41a}
+.stdot.proses::before{background:#1677c8}
+.stdot.tunggu::before{background:#f0a24a}
+.stdot.batal::before{background:#e5262b}
+.total-keluar{margin-top:12px;font-size:.92rem}
+.tbl-ref td.tgl input{width:auto}
+
+/* ---- Jendela kecil ---- */
+.modal-latar{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:200;padding:16px}
+.modal-kotak{background:var(--card);color:var(--text);border-radius:12px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:90vh;overflow:auto}
+.modal-kepala{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.modal-kepala h3{margin:0}
+.modal-isi{padding:16px 18px}
+.detail-tbl td{padding:8px 4px;vertical-align:top;border:0}
+.detail-tbl td:first-child{color:var(--muted);width:130px}
