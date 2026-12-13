@@ -240,6 +240,8 @@ function tampilkanGagalMulai(err) {
     <p class="muted" style="text-align:left">Periksa isi <b>config.js</b> dan pastikan semua file sudah terunggah.</p></div></div>`;
 }
 
+let gagalLogin = 0, jedaLoginSampai = 0;
+
 async function mulai() {
   if (!CONFIG.SUPABASE_URL || CONFIG.SUPABASE_URL.startsWith('ISI_') ||
       !CONFIG.SUPABASE_ANON_KEY || CONFIG.SUPABASE_ANON_KEY.startsWith('ISI_')) {
@@ -265,7 +267,25 @@ async function mulai() {
   });
 
   window.addEventListener('hashchange', () => { if (user) renderHalaman(); });
+  pasangLogoutOtomatis();
   render();
+}
+
+/* ---------- Keamanan: keluar otomatis bila lama tidak dipakai ---------- */
+let terakhirAktif = Date.now();
+function pasangLogoutOtomatis() {
+  const batas = (Number(CONFIG.IDLE_MENIT) || 30) * 60 * 1000;
+  const catat = () => { terakhirAktif = Date.now(); };
+  ['click', 'keydown', 'pointerdown', 'touchstart', 'scroll'].forEach((n) =>
+    window.addEventListener(n, catat, { passive: true }));
+  const periksa = async () => {
+    if (!user || Date.now() - terakhirAktif < batas) return;
+    try { sessionStorage.setItem('ponselia_idle', '1'); } catch (e) { /* abaikan */ }
+    await db.auth.signOut();
+  };
+  setInterval(periksa, 30000);
+  // Saat tab dibuka kembali setelah lama ditinggal (misal HP dikunci), cek langsung
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) periksa(); });
 }
 
 async function render() {
@@ -292,6 +312,14 @@ function renderLogin() {
       </div>
     </div>`;
 
+  try {
+    if (sessionStorage.getItem('ponselia_idle') === '1') {
+      sessionStorage.removeItem('ponselia_idle');
+      const e0 = document.getElementById('loginError');
+      e0.textContent = 'Anda keluar otomatis karena lama tidak dipakai. Silakan masuk lagi.';
+      e0.hidden = false;
+    }
+  } catch (e) { /* abaikan */ }
   document.getElementById('formLogin').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -301,12 +329,20 @@ function renderLogin() {
     btn.disabled = true;
     btn.textContent = 'Memproses...';
 
+    if (Date.now() < jedaLoginSampai) {
+      err.textContent = 'Terlalu banyak percobaan. Tunggu ' + Math.ceil((jedaLoginSampai - Date.now()) / 1000) + ' detik.';
+      err.hidden = false; btn.disabled = false; btn.textContent = 'Masuk';
+      return;
+    }
     const username = f.username.value.trim().toLowerCase().replace(/\s+/g, '');
     const email = username.includes('@') ? username : `${username}@${CONFIG.EMAIL_DOMAIN}`;
     const { error } = await db.auth.signInWithPassword({ email, password: f.password.value });
 
     if (error) {
-      err.textContent = 'Username atau password salah.';
+      gagalLogin += 1;
+      if (gagalLogin >= 5) { jedaLoginSampai = Date.now() + 60000; gagalLogin = 0; }
+      err.textContent = jedaLoginSampai > Date.now()
+        ? 'Terlalu banyak percobaan salah. Coba lagi 1 menit lagi.' : 'Username atau password salah.';
       err.hidden = false;
       btn.disabled = false;
       btn.textContent = 'Masuk';
