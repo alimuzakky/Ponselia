@@ -883,15 +883,7 @@ async function viewStatusServis() {
 
 
   function kabariWa(r) {
-    const teks = [
-      `Halo ${r.nama_customer}, HP Anda (${namaHp(r)}) sudah selesai diservis.`,
-      `Kerusakan: ${r.kerusakan}`,
-      `Biaya: ${rupiah(r.biaya)}`,
-      r.garansi ? `Garansi: ${r.garansi}` : '',
-      '',
-      `Silakan diambil di ${namaToko()}. Terima kasih.`
-    ].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
-    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(teks)}`, '_blank', 'noopener');
+    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(pesanWaSelesai(r))}`, '_blank', 'noopener');
   }
 
   function bukaUbahTanggal(r) {
@@ -1965,7 +1957,36 @@ const KERTAS = {
   s80: { label: 'Struk 80 mm', lebar: 80 },
   s58: { label: 'Struk 58 mm', lebar: 58 }
 };
-const NOTA_DEFAULT = { nama_toko: '', alamat: '', telepon: '', kertas: 'a4', tinggi_struk: 150, margin: 12, catatan_kaki: '' };
+const TEMPLATE_WA_DEFAULT = `Halo {nama}, HP Anda ({hp}) sudah selesai diservis.
+Kerusakan: {kerusakan}
+Biaya: {biaya}
+Garansi: {garansi}
+
+Silakan diambil di {toko}. Terima kasih.`;
+const NOTA_DEFAULT = { nama_toko: '', alamat: '', telepon: '', kertas: 'a4', tinggi_struk: 150, margin: 12, catatan_kaki: '', pesan_wa: '' };
+const KETERANGAN_WA = [['{nama}', 'nama customer'], ['{hp}', 'merk dan tipe HP'], ['{kerusakan}', 'kerusakan'], ['{biaya}', 'biaya servis'],
+  ['{garansi}', 'garansi'], ['{toko}', 'nama toko'], ['{kode}', 'kode servis'], ['{tanggal_masuk}', 'tanggal masuk'], ['{tanggal_selesai}', 'tanggal selesai']];
+
+// Isi template: baris yang berisi data kosong (misalnya garansi belum diisi) otomatis dibuang
+function isiTemplateWa(template, r) {
+  const nilai = {
+    nama: r.nama_customer, hp: namaHp(r), kerusakan: r.kerusakan, biaya: rupiah(r.biaya),
+    garansi: r.garansi, toko: namaToko(), kode: r.no_servis,
+    tanggal_masuk: r.tanggal_masuk ? tglIndo(r.tanggal_masuk) : '', tanggal_selesai: r.tanggal_selesai ? tglIndo(r.tanggal_selesai) : ''
+  };
+  const kosong = (k) => k in nilai && String(nilai[k] ?? '').trim() === '';
+  const baris = [];
+  String(template).split('\n').forEach((l) => {
+    const pakai = [...l.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+    const adaKosong = pakai.some(kosong);
+    // Baris label pendek seperti "Garansi: {garansi}" dibuang bila datanya kosong; baris lain memakai tanda "-"
+    if (adaKosong && pakai.length === 1 && l.replace(/\{\w+\}/g, '').trim().length <= 25) return;
+    baris.push(l.replace(/\{(\w+)\}/g, (m, k) => (kosong(k) ? '-' : m)));
+  });
+  return baris.join('\n').replace(/\{(\w+)\}/g, (m, k) => (k in nilai ? String(nilai[k]) : m))
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+const pesanWaSelesai = (r) => isiTemplateWa(String(PENGATURAN.nota.pesan_wa || '').trim() || TEMPLATE_WA_DEFAULT, r);
 let PENGATURAN = { nota: { ...NOTA_DEFAULT } };
 
 const namaToko = () => String(PENGATURAN.nota.nama_toko || '').trim() || CONFIG.NAMA_TOKO;
@@ -2297,6 +2318,15 @@ function viewPengNota() {
           </div>
           <p class="muted" style="margin:10px 0 0">Untuk printer struk, atur tinggi sesuai panjang nota. Setelah menyimpan, coba cetak satu nota untuk memastikan ukurannya pas.</p>
         </div>
+        <div class="blok">
+          <h3>Pesan WhatsApp saat servis selesai</h3>
+          <p class="muted" style="margin:0 0 10px">Dipakai oleh tombol "Kabari WhatsApp" di Status servis. Tulis kata kunci dalam kurung kurawal; nanti diganti otomatis dengan data servis. Baris pendek seperti "Garansi: {garansi}" dihapus sendiri bila datanya kosong.</p>
+          <textarea name="pesan_wa" id="pesanWa" rows="7" maxlength="1000">${esc(n.pesan_wa || TEMPLATE_WA_DEFAULT)}</textarea>
+          <div class="kata-kunci">${KETERANGAN_WA.map(([k, t]) => `<button type="button" class="chip-kecil" data-sisip="${esc(k)}" title="${esc(t)}">${esc(k)}</button>`).join('')}</div>
+          <div class="row" style="margin:8px 0 0"><button type="button" class="btn ghost small" id="waReset">Pakai teks bawaan</button></div>
+          <h4 style="margin:14px 0 6px">Contoh hasil</h4>
+          <pre class="pratinjau-wa" id="pratinjauWa"></pre>
+        </div>
         <div class="error" id="notaError" hidden></div>
         <div class="row">
           <button class="btn" type="submit" id="notaSimpan">Simpan pengaturan</button>
@@ -2312,6 +2342,21 @@ function viewPengNota() {
   form.kertas.addEventListener('change', aturStruk);
   aturStruk();
 
+  const contohServis = { nama_customer: 'Budi', merk_hp: 'Oppo', tipe_hp: 'A2', kerusakan: 'LCD', biaya: 150000, garansi: '1 bulan',
+    no_servis: 'SV-' + hariIni().replace(/-/g, '') + '-001', tanggal_masuk: hariIni(), tanggal_selesai: hariIni() };
+  const segarkanWa = () => { document.getElementById('pratinjauWa').textContent = isiTemplateWa(form.pesan_wa.value.trim() || TEMPLATE_WA_DEFAULT, contohServis); };
+  form.pesan_wa.addEventListener('input', segarkanWa);
+  document.getElementById('waReset').addEventListener('click', () => { form.pesan_wa.value = TEMPLATE_WA_DEFAULT; segarkanWa(); });
+  form.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-sisip]');
+    if (!k) return;
+    const t = form.pesan_wa, awal = t.selectionStart, akhir = t.selectionEnd;
+    t.value = t.value.slice(0, awal) + k.dataset.sisip + t.value.slice(akhir);
+    t.focus(); t.selectionStart = t.selectionEnd = awal + k.dataset.sisip.length;
+    segarkanWa();
+  });
+  segarkanWa();
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = document.getElementById('notaError');
@@ -2321,6 +2366,7 @@ function viewPengNota() {
       telepon: form.telepon.value.trim(),
       alamat: form.alamat.value.trim(),
       catatan_kaki: form.catatan_kaki.value.trim(),
+      pesan_wa: form.pesan_wa.value.trim() === TEMPLATE_WA_DEFAULT ? '' : form.pesan_wa.value.trim().slice(0, 1000),
       kertas: form.kertas.value,
       margin: Math.min(30, Math.max(0, Number(form.margin.value) || 0)),
       tinggi_struk: Math.min(600, Math.max(50, Number(form.tinggi_struk.value) || 150))
@@ -2345,46 +2391,68 @@ const hitungTotal = (items) => items.reduce((t, i) => t + Number(i.qty || 0) * N
 async function viewPembelianList() {
   content.innerHTML = `
     <h1>Pembelian</h1>
-    <div class="row" style="margin:0 0 14px"><a class="btn" href="#/pembelian/baru">+ Tambah transaksi</a></div>
     <div class="card">
-      <input id="cariBeli" type="search" placeholder="Cari nomor pembelian atau supplier">
-      <div id="listBeli" style="margin-top:12px" class="muted">Memuat...</div>
+      <div class="blok-judul"><h2 style="margin:0">Daftar pembelian</h2>
+        <a class="btn" href="#/pembelian/baru">+ Tambah transaksi</a></div>
+      ${barTabel({
+        idCari: 'cariBeli', placeholder: 'Cari nomor pembelian atau supplier',
+        namaKolom: ['No pembelian', 'Tanggal', 'Supplier', 'Item', 'Total'],
+        filterHtml: `<label>Dari <input type="date" id="beliDari"></label>
+          <label>Sampai <input type="date" id="beliSampai"></label>
+          <label>Supplier <select id="beliSupplier"><option value="">Semua</option></select></label>
+          <button type="button" class="btn ghost small" id="beliReset">Atur ulang</button>`
+      })}
+      <div id="listBeli" class="muted">Memuat...</div>
     </div>`;
   const box = document.getElementById('listBeli');
   let rows = [];
 
+  const tbl = tabelRef(box, {
+    urutAwal: 1, arahAwal: 'desc',
+    kolom: [
+      { t: 'No pembelian', sort: (r) => r.no_pembelian || '', sel: (r) => `<a class="kode" href="#/pembelian/lihat/${esc(r.id)}">${esc(r.no_pembelian)}</a>` },
+      { t: 'Tanggal', sort: (r) => r.tanggal, sel: (r) => tglIndo(r.tanggal) },
+      { t: 'Supplier', sort: (r) => String(r.supplier || '').toLowerCase(), kelas: 'rata-kiri', sel: (r) => esc(r.supplier) },
+      { t: 'Item', num: true, sort: (r) => (Array.isArray(r.items) ? r.items.length : 0), sel: (r) => (Array.isArray(r.items) ? r.items.length : 0) },
+      { t: 'Total', num: true, sort: (r) => Number(r.total), sel: (r) => rupiah(r.total) }
+    ],
+    aksi: (r) => aksiIkon(r.id),
+    kosong: '<p class="muted">Tidak ada transaksi pembelian yang cocok.</p>'
+  });
+  pasangBarTabel(tbl, 'daftar-pembelian');
+
   function gambar() {
     const kata = document.getElementById('cariBeli').value.trim().toLowerCase();
-    const tampil = rows.filter((r) => !kata ||
-      String(r.no_pembelian).toLowerCase().includes(kata) || String(r.supplier).toLowerCase().includes(kata));
-    box.className = '';
-    box.innerHTML = tampil.length ? `
-      <div class="tablewrap"><table>
-        <thead><tr><th>No</th><th>No pembelian</th><th>Supplier</th><th class="num">Total</th><th>Aksi</th></tr></thead>
-        <tbody>${tampil.map((r, i) => `<tr>
-          <td>${i + 1}</td>
-          <td>${esc(r.no_pembelian)}<br><span class="muted">${tglIndo(r.tanggal)}</span></td>
-          <td>${esc(r.supplier)}</td>
-          <td class="num">${rupiah(r.total)}</td>
-          <td class="act">
-            <a class="btn ghost small" href="#/pembelian/lihat/${esc(r.id)}">Lihat</a>
-            <a class="btn ghost small" href="#/pembelian/revisi/${esc(r.id)}">Revisi</a>
-            <button class="btn danger small" data-hapus="${esc(r.id)}">Hapus</button>
-          </td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted">Belum ada transaksi pembelian.</p>';
+    const dari = document.getElementById('beliDari').value;
+    const sampai = document.getElementById('beliSampai').value;
+    const sup = document.getElementById('beliSupplier').value;
+    tbl.gambar(rows.filter((r) => {
+      if (dari && r.tanggal < dari) return false;
+      if (sampai && r.tanggal > sampai) return false;
+      if (sup && r.supplier !== sup) return false;
+      return !kata || String(r.no_pembelian).toLowerCase().includes(kata) || String(r.supplier).toLowerCase().includes(kata);
+    }));
   }
   async function muat() {
     const { data, error } = await db.from('pembelian')
-      .select('id,no_pembelian,tanggal,supplier,total')
+      .select('id,no_pembelian,tanggal,supplier,total,items')
       .order('tanggal', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(300);
     if (error) return tampilkanError(box, error);
     rows = data || [];
+    const sel = document.getElementById('beliSupplier'), pilih = sel.value;
+    const daftar = [...new Set(rows.map((r) => r.supplier).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'id'));
+    sel.innerHTML = '<option value="">Semua</option>' + daftar.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    sel.value = pilih;
     gambar();
   }
 
   box.addEventListener('click', async (e) => {
+    const lihat = e.target.closest('[data-lihat]');
+    if (lihat) { location.hash = '#/pembelian/lihat/' + lihat.dataset.lihat; return; }
+    const ubah = e.target.closest('[data-ubah]');
+    if (ubah) { location.hash = '#/pembelian/revisi/' + ubah.dataset.ubah; return; }
     const hapus = e.target.closest('[data-hapus]');
     if (!hapus) return;
     const r = rows.find((x) => x.id === hapus.dataset.hapus);
@@ -2407,6 +2475,11 @@ async function viewPembelianList() {
     }
   });
   document.getElementById('cariBeli').addEventListener('input', gambar);
+  ['beliDari', 'beliSampai', 'beliSupplier'].forEach((i) => document.getElementById(i).addEventListener('change', gambar));
+  document.getElementById('beliReset').addEventListener('click', () => {
+    ['beliDari', 'beliSampai', 'beliSupplier'].forEach((i) => { document.getElementById(i).value = ''; });
+    gambar();
+  });
   muat();
 }
 
@@ -2965,6 +3038,14 @@ async function viewStokPenyesuaian() {
         <div class="error" id="sesError" hidden></div>
         <div class="row"><button class="btn" type="submit" id="sesSimpan">Simpan penyesuaian</button></div>
       </form>
+    </div>
+    <div class="card">
+      <div class="blok-judul"><h2 style="margin:0">Riwayat penyesuaian</h2></div>
+      ${barTabel({
+        idCari: 'cariSes', placeholder: 'Cari kode, nama barang, atau catatan',
+        namaKolom: ['Tanggal', 'Kode', 'Nama barang', 'Selisih', 'Catatan']
+      })}
+      <div id="listSes" class="muted">Memuat...</div>
     </div>`;
 
   const form = document.getElementById('formSesuai');
@@ -2992,6 +3073,44 @@ async function viewStokPenyesuaian() {
   form.barang.addEventListener('change', segarkan);
   form.fisik.addEventListener('input', segarkan);
 
+  // Riwayat penyesuaian (tabel gaya daftar)
+  const boxSes = document.getElementById('listSes');
+  let riwayat = [];
+  const petaB = () => Object.fromEntries(barang.map((x) => [x.id, x]));
+  const tblSes = tabelRef(boxSes, {
+    urutAwal: 0, arahAwal: 'desc',
+    kolom: [
+      { t: 'Tanggal', sort: (r) => r.tanggal, sel: (r) => tglIndo(r.tanggal) },
+      { t: 'Kode', sort: (r) => (petaB()[r.barang_id] || {}).kode || '', sel: (r) => kodeTeks((petaB()[r.barang_id] || {}).kode) },
+      { t: 'Nama barang', kelas: 'rata-kiri', sort: (r) => ((petaB()[r.barang_id] || {}).nama || '').toLowerCase(), sel: (r) => esc((petaB()[r.barang_id] || {}).nama || '(barang dihapus)') },
+      { t: 'Selisih', num: true, sort: (r) => Number(r.qty), sel: (r) => {
+        const q = Number(r.qty), b = petaB()[r.barang_id];
+        return `<span class="${q >= 0 ? 'plus' : 'minus'}">${q > 0 ? '+' : ''}${q} ${esc(b ? String(b.satuan).toUpperCase() : '')}</span>`;
+      } },
+      { t: 'Catatan', kelas: 'rata-kiri', sel: (r) => esc(r.keterangan || '-') }
+    ],
+    kosong: '<p class="muted">Belum ada penyesuaian stok.</p>'
+  });
+  pasangBarTabel(tblSes, 'riwayat-penyesuaian');
+  function gambarSes() {
+    const kata = document.getElementById('cariSes').value.trim().toLowerCase();
+    const pb = petaB();
+    tblSes.gambar(riwayat.filter((r) => {
+      if (!kata) return true;
+      const b = pb[r.barang_id];
+      return (b && (b.nama.toLowerCase().includes(kata) || String(b.kode || '').toLowerCase().includes(kata)))
+        || String(r.keterangan || '').toLowerCase().includes(kata);
+    }));
+  }
+  async function muatRiwayat() {
+    const { data, error } = await db.from('mutasi_stok').select('*').eq('jenis', 'penyesuaian')
+      .order('tanggal', { ascending: false }).order('created_at', { ascending: false }).limit(300);
+    if (error) return tampilkanError(boxSes, error);
+    riwayat = data || [];
+    gambarSes();
+  }
+  document.getElementById('cariSes').addEventListener('input', gambarSes);
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.hidden = true;
@@ -3012,10 +3131,11 @@ async function viewStokPenyesuaian() {
     toast(`Stok ${b.nama} disesuaikan menjadi ${fisik}`);
     form.fisik.value = '';
     form.catatan.value = '';
-    muat(b.id);
+    await muat(b.id);
+    muatRiwayat();
   });
 
-  muat();
+  muat().then(muatRiwayat);
 }
 
 
