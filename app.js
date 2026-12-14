@@ -1049,6 +1049,130 @@ function pasangBarTabel(tbl, namaFile) {
   });
 }
 
+/* ---------- Kotak pilih "kombo" untuk kolom ketik (menu melayang, tidak terpotong tabel) ---------- */
+// Cara pakai: beri atribut data-kombo="nama" pada <input>, lalu isi KOMBO.nama = { daftar, teks, baris?, pilih?, bebas?, kosong? }
+const KOMBO = {};
+const komboState = { input: null, def: null, hasil: [], idx: -1 };
+
+function komboEl() {
+  let m = document.getElementById('komboFloat');
+  if (m) return m;
+  m = document.createElement('div');
+  m.id = 'komboFloat';
+  m.className = 'kombo-menu kombo-float';
+  m.setAttribute('role', 'listbox');
+  m.hidden = true;
+  m.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // kotak ketik tetap fokus
+    const it = e.target.closest('.kombo-item');
+    if (it) komboPilih(Number(it.dataset.i));
+  });
+  m.addEventListener('mousemove', (e) => {
+    const it = e.target.closest('.kombo-item');
+    if (!it || Number(it.dataset.i) === komboState.idx) return;
+    m.querySelectorAll('.kombo-item.aktif').forEach((x) => x.classList.remove('aktif'));
+    komboState.idx = Number(it.dataset.i);
+    it.classList.add('aktif');
+  });
+  document.body.appendChild(m);
+  return m;
+}
+function komboTutup() {
+  const m = document.getElementById('komboFloat');
+  if (m) m.hidden = true;
+  komboState.input = null; komboState.idx = -1; komboState.hasil = [];
+}
+function komboCari(def, q) {
+  const kata = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const semua = def.daftar() || [];
+  const cocok = kata.length ? semua.filter((x) => { const g = def.teks(x).toLowerCase(); return kata.every((k) => g.includes(k)); }) : semua;
+  return cocok.slice(0, 60);
+}
+function komboGambar() {
+  const { input, def } = komboState;
+  if (!input) return;
+  if (!input.isConnected) return komboTutup();
+  const q = input.value;
+  const m = komboEl();
+  // Teks bebas yang sudah persis sama dengan satu pilihan: tidak perlu menu lagi
+  if (def.bebas && q.trim() && (def.daftar() || []).some((x) => def.teks(x).toLowerCase() === q.trim().toLowerCase())) { m.hidden = true; komboState.hasil = []; return; }
+  const hasil = komboCari(def, q);
+  komboState.hasil = hasil;
+  if (komboState.idx >= hasil.length) komboState.idx = hasil.length - 1;
+  if (!hasil.length) {
+    if (def.bebas) { m.hidden = true; return; }
+    m.innerHTML = `<div class="kombo-kosong">${esc(def.kosong || 'Tidak ditemukan.')}</div>`;
+  } else {
+    m.innerHTML = `<div class="kombo-daftar">${hasil.map((x, i) =>
+      `<div class="kombo-item ${i === komboState.idx ? 'aktif' : ''}" data-i="${i}" role="option">${def.baris ? def.baris(x) : esc(def.teks(x))}</div>`).join('')}</div>`;
+  }
+  const r = input.getBoundingClientRect();
+  m.hidden = false;
+  m.style.minWidth = Math.max(r.width, def.lebarMin || 0) + 'px';
+  m.style.maxWidth = Math.max(r.width, 420, window.innerWidth - 16) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
+  const bawah = window.innerHeight - r.bottom;
+  const tinggi = m.offsetHeight;
+  m.style.top = (bawah < tinggi + 12 && r.top > bawah ? Math.max(8, r.top - tinggi - 6) : r.bottom + 6) + 'px';
+  const aktif = m.querySelector('.kombo-item.aktif');
+  if (aktif) aktif.scrollIntoView({ block: 'nearest' });
+}
+function komboBuka(input) {
+  const def = KOMBO[input.dataset.kombo];
+  if (!def) return;
+  komboState.input = input; komboState.def = def; komboState.idx = -1;
+  komboGambar();
+}
+function komboPilih(i) {
+  const { input, def, hasil } = komboState;
+  const x = hasil[i];
+  if (!input || x === undefined) return;
+  komboTutup();
+  if (def.pilih) { def.pilih(input, x); return; }
+  input.value = def.teks(x);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.addEventListener('focusin', (e) => {
+  const t = e.target;
+  if (t.matches && t.matches('input[data-kombo]')) komboBuka(t);
+  else if (!(t.closest && t.closest('#komboFloat'))) komboTutup();
+});
+document.addEventListener('input', (e) => {
+  if (e.target === komboState.input) { komboState.idx = -1; komboGambar(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target !== komboState.input) return;
+  const m = document.getElementById('komboFloat');
+  const terbuka = m && !m.hidden;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!terbuka) { komboGambar(); return; }
+    if (!komboState.hasil.length) return;
+    komboState.idx = e.key === 'ArrowDown' ? Math.min(komboState.idx + 1, komboState.hasil.length - 1) : Math.max(komboState.idx - 1, 0);
+    komboGambar();
+  } else if (e.key === 'Enter' && terbuka) {
+    e.preventDefault();
+    if (komboState.idx >= 0) komboPilih(komboState.idx);
+    else if (komboState.hasil.length === 1 && !komboState.def.bebas) komboPilih(0);
+    else komboTutup();
+  } else if (e.key === 'Escape') {
+    komboTutup();
+  }
+});
+document.addEventListener('scroll', (e) => {
+  if (!komboState.input) return;
+  if (e.target && e.target.closest && e.target.closest('#komboFloat')) return;
+  komboGambar();
+}, true);
+window.addEventListener('resize', komboTutup);
+window.addEventListener('hashchange', komboTutup);
+
+const MERK_HP = ['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo'];
+KOMBO.merk = { daftar: () => MERK_HP, teks: (x) => x, bebas: true };
+// Baris barang: nama di kiri, stok dan harga beli di kanan
+const barisBarang = (b) => `<div class="kb"><span>${esc(b.nama)}</span><small class="${Number(b.stok) <= 0 ? 'stok-rendah' : ''}">stok ${Number(b.stok)} &middot; ${rupiah(b.harga_beli)}</small></div>`;
+
 /* ---------- Jendela kecil (modal) ---------- */
 function bukaModal(judul, isiHtml, { lebar = 460 } = {}) {
   tutupModal();
@@ -1313,9 +1437,7 @@ async function viewServis(idUbah) {
             <label>Alamat<input id="custAlamat" readonly></label>
             <label>Kontak (WhatsApp)<input id="custHp" readonly></label>
             <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
-            <label>Merk HP<input name="merk_hp" list="daftarMerk" required placeholder="contoh: Samsung"></label>
-            <datalist id="daftarMerk">${['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo']
-              .map((m) => `<option value="${m}"></option>`).join('')}</datalist>
+            <label>Merk HP<input name="merk_hp" data-kombo="merk" autocomplete="off" required placeholder="contoh: Samsung"></label>
             <label>Tipe HP<input name="tipe_hp" required placeholder="contoh: A12"></label>
             <label>IMEI HP<input name="imei" inputmode="numeric" placeholder="15 digit"></label>
           </div>
@@ -1430,15 +1552,31 @@ async function viewServis(idUbah) {
       daftar.map((x) => `<option value="${esc(x.nama)}">${esc(x.nama)} (${Number(x.persen)}%)</option>`).join('');
     form.teknisi.value = pilih || '';
   }
+  const opsiSpare = () => {
+    const dipakai = new Set(spare.map((s) => s.barang_id));
+    return barangServis.filter((b) => b.aktif || dipakai.has(b.id));
+  };
+  KOMBO.spare = {
+    daftar: opsiSpare, teks: (b) => b.nama, baris: barisBarang, lebarMin: 300,
+    kosong: 'Barang tidak ditemukan di stok. Tambahkan lewat menu Pembelian.',
+    pilih: (input, b) => {
+      const tr = input.closest('tr[data-i]');
+      if (!tr) return;
+      const i = Number(tr.dataset.i);
+      spare[i].barang_id = b.id;
+      spare[i].harga_beli = Number(b.harga_beli);
+      gambarSpare();
+      const q = document.querySelector(`#boxSpare tr[data-i="${i}"] input[data-f="qty"]`);
+      if (q) { q.focus(); q.select(); }
+    }
+  };
   function gambarSpare() {
     const boxS = document.getElementById('boxSpare');
-    const dipakai = new Set(spare.map((s) => s.barang_id));
-    const opsi = barangServis.filter((b) => b.aktif || dipakai.has(b.id));
+    const opsi = opsiSpare();
     boxS.innerHTML = spare.length ? `<div class="tablewrap"><table class="tbl-item">
       <thead><tr><th>Barang</th><th>Qty</th><th class="num">Harga beli</th><th></th></tr></thead>
       <tbody>${spare.map((s, i) => `<tr data-i="${i}">
-        <td><select data-f="barang_id"><option value="">- pilih barang -</option>${opsi.map((b) =>
-          `<option value="${esc(b.id)}" ${b.id === s.barang_id ? 'selected' : ''}>${esc(b.nama)} (stok ${Number(b.stok)})</option>`).join('')}</select></td>
+        <td><input data-f="barang_nama" data-kombo="spare" autocomplete="off" placeholder="Cari atau pilih barang" value="${esc((opsi.find((b) => b.id === s.barang_id) || {}).nama || '')}"></td>
         <td><input data-f="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(s.qty)}"></td>
         <td class="num">${rupiah(s.harga_beli || 0)}</td>
         <td><button type="button" class="btn danger small" data-hapus-spare="${i}" title="Hapus baris">✕</button></td></tr>`).join('')}
@@ -1450,19 +1588,19 @@ async function viewServis(idUbah) {
     spare.push({ barang_id: '', qty: 1, harga_beli: 0 });
     gambarSpare();
   });
-  document.getElementById('boxSpare').addEventListener('change', (e) => {
-    const tr = e.target.closest('tr[data-i]');
-    if (!tr || e.target.dataset.f !== 'barang_id') return;
-    const s = spare[Number(tr.dataset.i)];
-    s.barang_id = e.target.value;
-    const b = barangServis.find((x) => x.id === s.barang_id);
-    s.harga_beli = b ? Number(b.harga_beli) : 0;
-    gambarSpare();
-  });
   document.getElementById('boxSpare').addEventListener('input', (e) => {
     const tr = e.target.closest('tr[data-i]');
-    if (!tr || e.target.dataset.f !== 'qty') return;
-    spare[Number(tr.dataset.i)].qty = e.target.value;
+    if (!tr) return;
+    const s = spare[Number(tr.dataset.i)];
+    if (e.target.dataset.f === 'barang_nama') {
+      // Mengetik ulang membatalkan pilihan barang sebelumnya sampai dipilih lagi dari daftar
+      s.barang_id = ''; s.harga_beli = 0;
+      tr.querySelector('td.num').textContent = rupiah(0);
+      hitungProfit();
+      return;
+    }
+    if (e.target.dataset.f !== 'qty') return;
+    s.qty = e.target.value;
     hitungProfit();
   });
   document.getElementById('boxSpare').addEventListener('click', (e) => {
@@ -2610,12 +2748,15 @@ async function viewPembelianForm(id) {
   const sup = await db.from('pembelian').select('supplier').limit(500);
   const daftarSupplier = [...new Set((sup.data || []).map((x) => x.supplier).filter(Boolean))].sort();
 
+  KOMBO.supplier = { daftar: () => daftarSupplier, teks: (x) => x, bebas: true };
+  KOMBO.barang = { daftar: () => barang, teks: (b) => b.nama, baris: barisBarang, bebas: true, lebarMin: 300 };
+
   let items = data && Array.isArray(data.items) && data.items.length
     ? data.items.map((x) => ({ nama: x.nama, qty: x.qty, harga: x.harga }))
     : [{ nama: '', qty: 1, harga: 0 }];
 
   const baris = (i, it) => `<tr data-i="${i}">
-    <td><input data-f="nama" list="dlBarang" value="${esc(it.nama)}" placeholder="Pilih atau ketik nama barang"><span class="badge baru" data-baru ${it.nama && !cariBarang(barang, it.nama) ? '' : 'hidden'}>baru</span></td>
+    <td><input data-f="nama" data-kombo="barang" autocomplete="off" value="${esc(it.nama)}" placeholder="Pilih atau ketik nama barang"><span class="badge baru" data-baru ${it.nama && !cariBarang(barang, it.nama) ? '' : 'hidden'}>baru</span></td>
     <td><input data-f="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(it.qty)}"></td>
     <td><input data-f="harga" type="number" min="0" step="500" inputmode="numeric" value="${esc(it.harga)}"></td>
     <td class="num sub">${rupiah(Number(it.qty) * Number(it.harga))}</td>
@@ -2629,9 +2770,7 @@ async function viewPembelianForm(id) {
         <div class="grid">
           <label>No pembelian<input id="noBeli" value="${esc(data ? data.no_pembelian : '')}" placeholder="Dibuat otomatis saat disimpan" readonly></label>
           <label>Tanggal<input type="date" name="tanggal" required value="${esc(data ? data.tanggal : hariIni())}"></label>
-          <label class="full">Supplier<input name="supplier" list="daftarSupplier" required placeholder="Nama supplier / toko tempat membeli" value="${esc(data ? data.supplier : '')}"></label>
-          <datalist id="dlBarang">${barang.map((b) => `<option value="${esc(b.nama)}"></option>`).join('')}</datalist>
-          <datalist id="daftarSupplier">${daftarSupplier.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+          <label class="full">Supplier<input name="supplier" data-kombo="supplier" autocomplete="off" required placeholder="Nama supplier / toko tempat membeli" value="${esc(data ? data.supplier : '')}"></label>
         </div>
 
         <h3 style="margin:18px 0 8px;font-size:.95rem">Barang yang dibeli</h3>
@@ -2854,8 +2993,7 @@ async function viewStokDaftar() {
       <form id="formBarang" class="form-inline" hidden autocomplete="off">
         <div class="grid">
           <label>Nama barang<input name="nama" required placeholder="contoh: LCD Samsung A12"></label>
-          <label>Kategori<input name="kategori" list="dlKategori" placeholder="contoh: LCD, Baterai"></label>
-          <datalist id="dlKategori"></datalist>
+          <label>Kategori<input name="kategori" data-kombo="kategori" autocomplete="off" placeholder="contoh: LCD, Baterai"></label>
           <label>Satuan<input name="satuan" required value="pcs"></label>
           <label>Stok minimum<input name="stok_min" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
           <label>Harga beli (Rp)<input name="harga_beli" type="number" min="0" step="500" inputmode="numeric" value="0"></label>
@@ -2942,7 +3080,7 @@ async function viewStokDaftar() {
   async function muat() {
     try { rows = await muatBarang(false); } catch (e) { return tampilkanError(box, e); }
     const kategori = [...new Set(rows.map((b) => b.kategori).filter(Boolean))].sort();
-    document.getElementById('dlKategori').innerHTML = kategori.map((k) => `<option value="${esc(k)}"></option>`).join('');
+    KOMBO.kategori = { daftar: () => kategori, teks: (x) => x, bebas: true };
     const fk = document.getElementById('filterKategori'), pilih = fk.value;
     fk.innerHTML = '<option value="">Semua</option>' + kategori.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
     fk.value = pilih;
