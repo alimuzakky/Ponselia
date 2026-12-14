@@ -469,3 +469,20 @@ td.tahap .kecil{margin-top:4px}
 .chip-kecil:hover{background:var(--hover);border-color:var(--accent)}
 .pratinjau-wa{margin:0;white-space:pre-wrap;word-wrap:break-word;font:inherit;background:#dcf8c6;color:#1f2937;border-radius:10px 10px 10px 2px;padding:10px 14px;max-width:420px;border:1px solid #c4e8a8}
 :root[data-theme="dark"] .pratinjau-wa{background:#1f3a2a;border-color:#2d5640;color:#e5e7eb}
+
+/* ---- Kotak pilih customer (kombo) ---- */
+.kombo{position:relative}
+.kombo-input{position:relative}
+.kombo-input input{width:100%;padding-right:40px}
+.kombo-ik{position:absolute;right:13px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;display:grid}
+.kombo-ik .ik{width:18px;height:18px}
+.kombo-menu{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 36px rgba(0,0,0,.18);z-index:60;overflow:hidden;font-weight:400;color:var(--text);text-align:left}
+.kombo-baru{display:flex;align-items:center;gap:14px;width:100%;padding:15px 20px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--accent);font:inherit;font-size:1rem;cursor:pointer;text-align:left}
+.kombo-baru:hover{background:var(--hover)}
+.kombo-plus{font-size:1.5rem;line-height:1;width:22px;text-align:center}
+.kombo-daftar{max-height:320px;overflow-y:auto;padding:8px}
+.kombo-item{padding:12px 14px;border-radius:8px;cursor:pointer;line-height:1.3}
+.kombo-item.aktif{background:#dcdcdc;color:#111}
+:root[data-theme="dark"] .kombo-item.aktif{background:#3a3f4a;color:#fff}
+.kombo-kosong{padding:16px;color:var(--muted)}
+@media (max-width:640px){.kombo-daftar{max-height:240px}}
