@@ -1062,6 +1062,7 @@ function komboEl() {
   m.className = 'kombo-menu kombo-float';
   m.setAttribute('role', 'listbox');
   m.hidden = true;
+  m.style.cssText = 'position:fixed;right:auto;top:0;left:0;z-index:400;box-sizing:border-box';
   m.addEventListener('mousedown', (e) => {
     e.preventDefault(); // kotak ketik tetap fokus
     const it = e.target.closest('.kombo-item');
@@ -1108,8 +1109,7 @@ function komboGambar() {
   }
   const r = input.getBoundingClientRect();
   m.hidden = false;
-  m.style.minWidth = Math.max(r.width, def.lebarMin || 0) + 'px';
-  m.style.maxWidth = Math.max(r.width, 420, window.innerWidth - 16) + 'px';
+  m.style.width = Math.min(Math.max(r.width, def.lebarMin || 0), window.innerWidth - 16) + 'px';
   m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
   const bawah = window.innerHeight - r.bottom;
   const tinggi = m.offsetHeight;
@@ -1171,7 +1171,7 @@ window.addEventListener('hashchange', komboTutup);
 const MERK_HP = ['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo'];
 KOMBO.merk = { daftar: () => MERK_HP, teks: (x) => x, bebas: true };
 // Baris barang: nama di kiri, stok dan harga beli di kanan
-const barisBarang = (b) => `<div class="kb"><span>${esc(b.nama)}</span><small class="${Number(b.stok) <= 0 ? 'stok-rendah' : ''}">stok ${Number(b.stok)} &middot; ${rupiah(b.harga_beli)}</small></div>`;
+const barisBarang = (b) => `<div class="kb" style="display:flex;justify-content:space-between;align-items:baseline;gap:18px"><span>${esc(b.nama)}</span><small style="white-space:nowrap" class="${Number(b.stok) <= 0 ? 'stok-rendah' : ''}">stok ${Number(b.stok)} &middot; ${rupiah(b.harga_beli)}</small></div>`;
 
 /* ---------- Jendela kecil (modal) ---------- */
 function bukaModal(judul, isiHtml, { lebar = 460 } = {}) {
