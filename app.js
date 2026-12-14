@@ -1304,9 +1304,12 @@ async function viewServis(idUbah) {
           </div>
 
           <div class="grid4">
-            <label class="span2"><span>Nama konsumen <span class="wajib">*</span></span>
-              <input id="custPilih" list="daftarCust" placeholder="Ketik atau pilih customer"></label>
-            <datalist id="daftarCust"></datalist>
+            <label class="span2 kombo"><span>Nama konsumen <span class="wajib">*</span></span>
+              <div class="kombo-input">
+                <input id="custPilih" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="menuCust" placeholder="Ketik nomor atau nama customer">
+                <span class="kombo-ik">${ikon('search')}</span>
+              </div>
+              <div class="kombo-menu" id="menuCust" role="listbox" hidden></div></label>
             <label>Alamat<input id="custAlamat" readonly></label>
             <label>Kontak (WhatsApp)<input id="custHp" readonly></label>
             <label>Tanggal masuk<input type="date" name="tanggal_masuk" required></label>
@@ -1538,15 +1541,85 @@ async function viewServis(idUbah) {
       return;
     }
     customers = data || [];
-    document.getElementById('daftarCust').innerHTML =
-      customers.map((c) => `<option value="${esc(labelCust(c))}"></option>`).join('');
     if (pilihId) pilihCustomer(customers.find((c) => c.id === pilihId) || null);
   }
 
+  /* ----- Kotak pilih customer: cari + "Tambah Baru" + daftar nomor - nama ----- */
+  const menuCust = document.getElementById('menuCust');
+  let aktifIdx = -1;
+  let hasil = [];
+  const angka = (t) => String(t).replace(/\D/g, '');
+
+  function cariCust(q) {
+    const kata = q.toLowerCase().split(/[\s-]+/).filter(Boolean);
+    if (!kata.length) return customers.slice(0, 50);
+    return customers.filter((c) => {
+      const gabung = (c.nama + ' ' + c.no_hp).toLowerCase();
+      return kata.every((k) => gabung.includes(k) || (angka(k) && angka(c.no_hp).includes(angka(k))));
+    }).slice(0, 50);
+  }
+  function gambarMenu() {
+    hasil = cariCust(inPilih.value);
+    if (aktifIdx >= hasil.length) aktifIdx = hasil.length - 1;
+    menuCust.innerHTML = `
+      <button type="button" class="kombo-baru" data-baru><span class="kombo-plus">+</span><span>Tambah Baru</span></button>
+      <div class="kombo-daftar">${hasil.length
+        ? hasil.map((c, i) => `<div class="kombo-item ${i === aktifIdx ? 'aktif' : ''}" data-i="${i}" role="option">${esc(c.no_hp)} - ${esc(c.nama)}</div>`).join('')
+        : '<div class="kombo-kosong">Customer tidak ditemukan. Klik "Tambah Baru" untuk mendaftarkannya.</div>'}</div>`;
+    const el = menuCust.querySelector('.kombo-item.aktif');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  const bukaMenu = () => { gambarMenu(); menuCust.hidden = false; inPilih.setAttribute('aria-expanded', 'true'); };
+  const tutupMenu = () => { menuCust.hidden = true; aktifIdx = -1; inPilih.setAttribute('aria-expanded', 'false'); };
+
+  function bukaCustBaru() {
+    const q = inPilih.value.trim();
+    boxCustBaru.hidden = false;
+    if (q && !custTerpilih) {
+      if (/^[\d+\s-]+$/.test(q)) document.getElementById('cbHp').value = q;
+      else document.getElementById('cbNama').value = q;
+    }
+    document.getElementById(document.getElementById('cbNama').value ? 'cbHp' : 'cbNama').focus();
+    boxCustBaru.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  inPilih.addEventListener('focus', () => { if (custTerpilih) inPilih.select(); bukaMenu(); });
   inPilih.addEventListener('input', () => {
     const c = customers.find((x) => labelCust(x) === inPilih.value);
     isiInfo(c || null);
+    aktifIdx = -1;
+    if (c) tutupMenu(); else bukaMenu();
   });
+  inPilih.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (menuCust.hidden) bukaMenu();
+      if (!hasil.length) return;
+      aktifIdx = e.key === 'ArrowDown' ? Math.min(aktifIdx + 1, hasil.length - 1) : Math.max(aktifIdx - 1, 0);
+      gambarMenu();
+    } else if (e.key === 'Enter') {
+      if (menuCust.hidden) return;
+      e.preventDefault();
+      const c = hasil[aktifIdx >= 0 ? aktifIdx : (hasil.length === 1 ? 0 : -1)];
+      if (c) { pilihCustomer(c); tutupMenu(); }
+    } else if (e.key === 'Escape') {
+      tutupMenu();
+    }
+  });
+  menuCust.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // kotak ketik tetap fokus
+    const it = e.target.closest('.kombo-item');
+    if (it) { pilihCustomer(hasil[Number(it.dataset.i)]); tutupMenu(); return; }
+    if (e.target.closest('[data-baru]')) { tutupMenu(); bukaCustBaru(); }
+  });
+  menuCust.addEventListener('mousemove', (e) => {
+    const it = e.target.closest('.kombo-item');
+    if (!it || Number(it.dataset.i) === aktifIdx) return;
+    menuCust.querySelectorAll('.kombo-item.aktif').forEach((x) => x.classList.remove('aktif'));
+    aktifIdx = Number(it.dataset.i);
+    it.classList.add('aktif');
+  });
+  inPilih.addEventListener('blur', tutupMenu);
   inPilih.addEventListener('change', () => {
     if (custTerpilih) return;
     // Jika yang diketik cocok dengan satu nama saja, pilih otomatis
@@ -1557,8 +1630,7 @@ async function viewServis(idUbah) {
   });
 
   document.getElementById('btnCustBaru').addEventListener('click', () => {
-    boxCustBaru.hidden = !boxCustBaru.hidden;
-    if (!boxCustBaru.hidden) document.getElementById('cbNama').focus();
+    if (boxCustBaru.hidden) bukaCustBaru(); else boxCustBaru.hidden = true;
   });
   document.getElementById('cbBatal').addEventListener('click', () => {
     boxCustBaru.hidden = true;
