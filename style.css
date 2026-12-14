@@ -462,3 +462,10 @@ td.tahap .kecil{margin-top:4px}
   .tbl-kartu td.c-aksi{justify-content:flex-end}
   .tbl-kartu td.c-aksi::before{content:none}
 }
+
+/* ---- Pesan WhatsApp (Pengaturan > Nota) ---- */
+.kata-kunci{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip-kecil{border:1px solid var(--line);background:var(--card);color:var(--accent);border-radius:999px;padding:3px 10px;font:inherit;font-size:.8rem;cursor:pointer}
+.chip-kecil:hover{background:var(--hover);border-color:var(--accent)}
+.pratinjau-wa{margin:0;white-space:pre-wrap;word-wrap:break-word;font:inherit;background:#dcf8c6;color:#1f2937;border-radius:10px 10px 10px 2px;padding:10px 14px;max-width:420px;border:1px solid #c4e8a8}
+:root[data-theme="dark"] .pratinjau-wa{background:#1f3a2a;border-color:#2d5640;color:#e5e7eb}
