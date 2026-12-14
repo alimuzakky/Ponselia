@@ -420,3 +420,45 @@ span.minus{color:#dc2626;font-weight:600}
 :root[data-theme="dark"] span.plus{color:#4ade80}
 :root[data-theme="dark"] span.minus{color:#f87171}
 .panel-filter label{flex-direction:row !important;color:var(--text)}
+
+/* ---- Status servis: ringkasan, chip status, tombol tahapan ---- */
+.ringkas-status{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.rk{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--brand);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:2px}
+.rk small{color:var(--muted)}
+.rk strong{font-size:1.6rem;line-height:1.2}
+.rk.hijau{border-left-color:#16a34a}
+.rk.merah{border-left-color:#dc2626}
+.rk.merah strong{color:#dc2626}
+.rk.abu{border-left-color:#9ca3af}
+.rk.biru{border-left-color:var(--brand)}
+.kecil{font-size:.8rem}
+.chips-status{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chips-status .chip{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-weight:500;cursor:pointer}
+.chips-status .chip b{background:var(--hover);border-radius:999px;padding:1px 8px;font-size:.78rem}
+.chips-status .chip:hover{border-color:var(--brand)}
+.chips-status .chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.chips-status .chip.on b{background:rgba(255,255,255,.25);color:#fff}
+.lama-lambat{color:#dc2626;font-weight:600}
+.lama-ok{color:#16a34a;font-weight:600}
+.btn.small.hijau{background:#16a34a;border-color:#16a34a;color:#fff}
+.btn.small.wa{background:#25d366;border-color:#25d366;color:#fff}
+.btn.small.bahaya-teks{color:#dc2626;border-color:transparent;background:transparent;padding-left:6px;padding-right:6px}
+.btn.small.bahaya-teks:hover{text-decoration:underline}
+td.tahap{white-space:nowrap}
+td.tahap .kecil{margin-top:4px}
+.form-modal label{display:block;margin-bottom:12px}
+.form-modal input{width:100%}
+@media (max-width:640px){
+  .ringkas-status{grid-template-columns:1fr;gap:10px}
+  .tbl-kartu thead{display:none}
+  .tbl-kartu,.tbl-kartu tbody{display:block}
+  .tbl-kartu tr{display:block;border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:12px;background:var(--card)}
+  .tbl-kartu td{display:flex;justify-content:space-between;align-items:center;gap:14px;border:0;padding:6px 0;text-align:right}
+  .tbl-kartu td::before{content:attr(data-l);color:var(--muted);font-weight:500;text-align:left;flex:none}
+  .tbl-kartu td.c-no{display:none}
+  .tbl-kartu td.tahap{display:block;text-align:center;white-space:normal;padding-top:10px}
+  .tbl-kartu td.tahap::before{content:none}
+  .tbl-kartu td.tahap .btn{width:100%;padding:12px;font-size:1rem;margin-bottom:6px}
+  .tbl-kartu td.c-aksi{justify-content:flex-end}
+  .tbl-kartu td.c-aksi::before{content:none}
+}
