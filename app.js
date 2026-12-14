@@ -729,57 +729,95 @@ function statusServis(r) {
   return { teks: 'Menunggu', kelas: 'tunggu' };
 }
 
+const hariAntara = (a, b) => Math.max(0, Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000));
+const BATAS_LAMBAT = 3; // hari; lebih dari ini ditandai merah
+
 async function viewStatusServis() {
   content.innerHTML = `
     <h1 class="judul-halaman noprint">Status Servis</h1>
     ${subTabs('status')}
+    <div class="ringkas-status" id="ringkasStatus"></div>
     <div class="card">
-      ${kotakCari('cariStatus', 'Cari kode, nama, telepon, atau tipe HP', `<select id="filterStatus" class="filter-ref" aria-label="Filter status">
-          <option value="">Semua status</option>
-          <option value="tunggu">Menunggu</option>
-          <option value="proses">Diproses</option>
-          <option value="selesai">Selesai</option>
-          <option value="batal">Dibatalkan</option>
-        </select>`)}
+      <div class="chips-status" id="chipStatus"></div>
+      ${kotakCari('cariStatus', 'Cari kode, nama, telepon, atau tipe HP')}
       <div id="listStatus" style="margin-top:14px" class="muted">Memuat...</div>
     </div>`;
 
   const box = document.getElementById('listStatus');
   let rows = [];
-  const sel = (r, field) => r[field]
-    ? `<input type="date" value="${esc(r[field])}" data-id="${esc(r.id)}" data-f="${field}">`
-    : `<input type="date" value="" data-id="${esc(r.id)}" data-f="${field}">
-       <button class="btn ghost small" data-hariini="${esc(r.id)}|${field}">Hari ini</button>`;
+  let filter = '';
+
+  const lama = (r) => {
+    const st = statusServis(r).kelas;
+    const akhir = st === 'selesai' ? r.tanggal_selesai : st === 'batal' ? r.tanggal_cancel : hariIni();
+    return hariAntara(r.tanggal_masuk, akhir);
+  };
+  const berjalan = (r) => ['tunggu', 'proses'].includes(statusServis(r).kelas);
+
+  const lamaHtml = (r) => {
+    const n = lama(r), st = statusServis(r).kelas;
+    if (st === 'batal') return `<span class="muted">${n} hari</span>`;
+    if (st === 'selesai') return `<span class="lama-ok">${n} hari</span>`;
+    return `<span class="${n > BATAS_LAMBAT ? 'lama-lambat' : ''}">${n === 0 ? 'Hari ini' : n + ' hari'}</span>`;
+  };
+
+  const tahap = (r) => {
+    const st = statusServis(r).kelas, id = esc(r.id);
+    if (st === 'tunggu') return `<button type="button" class="btn small" data-mulai="${id}">&#9654; Mulai proses</button>
+      <button type="button" class="btn ghost small bahaya-teks" data-batal="${id}">Batalkan</button>`;
+    if (st === 'proses') return `<button type="button" class="btn small hijau" data-selesai="${id}">&#10004; Tandai selesai</button>
+      <button type="button" class="btn ghost small bahaya-teks" data-batal="${id}">Batalkan</button>
+      <div class="muted kecil">Proses ${tglIndo(r.tanggal_proses)}</div>`;
+    if (st === 'selesai') return `<button type="button" class="btn small wa" data-wa="${id}">Kabari WhatsApp</button>
+      <div class="muted kecil">Selesai ${tglIndo(r.tanggal_selesai)}</div>`;
+    return `<button type="button" class="btn ghost small" data-aktif="${id}">Aktifkan lagi</button>
+      <div class="muted kecil">Batal ${tglIndo(r.tanggal_cancel)}</div>`;
+  };
+
   const tbl = tabelRef(box, {
-    urutAwal: 1, arahAwal: 'desc',
+    kartu: true,
+    urutAwal: 0, arahAwal: 'desc',
     kolom: [
-      { t: 'Kode', sort: (r) => r.no_servis || '', sel: (r) => r.no_servis ? `<a class="kode" href="#/servis/nota/${esc(r.id)}">${esc(r.no_servis)}</a>` : '<span class="muted">-</span>' },
-      { t: 'Masuk', sort: (r) => r.tanggal_masuk, sel: (r) => tglIndo(r.tanggal_masuk) },
+      { t: 'Kode', sort: (r) => r.no_servis || '', sel: (r) => r.no_servis ? `<a class="kode" href="#/servis/nota/${esc(r.id)}">${esc(r.no_servis)}</a><br><span class="muted kecil">${tglIndo(r.tanggal_masuk)}</span>` : `<span class="muted">-</span><br><span class="muted kecil">${tglIndo(r.tanggal_masuk)}</span>` },
       { t: 'Customer', sort: (r) => String(r.nama_customer).toLowerCase(), sel: (r) => `${esc(r.nama_customer)}<br><span class="muted">${esc(r.no_hp)}</span>` },
       { t: 'HP', sel: (r) => `${esc(namaHp(r))}<br><span class="muted">${esc(r.kerusakan)}</span>` },
       { t: 'Status', sort: (r) => statusServis(r).teks, sel: (r) => stDot(statusServis(r)) },
-      { t: 'Proses', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_proses') },
-      { t: 'Cancel', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_cancel') },
-      { t: 'Selesai', kelas: 'tgl', sel: (r) => sel(r, 'tanggal_selesai') }
+      { t: 'Lama', sort: lama, num: false, sel: lamaHtml },
+      { t: 'Tahapan', kelas: 'tahap', sel: tahap }
     ],
-    aksi: (r) => aksiIkon(r.id, ['lihat']),
+    aksi: (r) => aksiIkon(r.id, ['lihat', 'edit']),
     kosong: '<p class="muted">Tidak ada servis yang cocok.</p>',
-    catatan: 'Menampilkan maksimal 200 servis terbaru. Tanggal bisa diubah langsung di kolomnya. Ikon mata membuka nota.'
+    catatan: 'Menampilkan maksimal 200 servis terbaru. Tombol tahapan mengisi tanggal hari ini; untuk koreksi tanggal klik ikon pensil. Ikon mata membuka nota.'
   });
 
+  function gambarRingkas() {
+    const hitung = (k) => rows.filter((r) => statusServis(r).kelas === k).length;
+    const aktif = rows.filter(berjalan);
+    const tertua = aktif.slice().sort((x, y) => lama(y) - lama(x))[0];
+    const hariI = hariIni();
+    document.getElementById('ringkasStatus').innerHTML = `
+      <div class="rk biru"><small>Servis berjalan</small><strong>${aktif.length}</strong><span class="muted kecil">${hitung('tunggu')} menunggu, ${hitung('proses')} diproses</span></div>
+      <div class="rk hijau"><small>Selesai hari ini</small><strong>${rows.filter((r) => r.tanggal_selesai === hariI && !r.tanggal_cancel).length}</strong><span class="muted kecil">${hitung('selesai')} selesai seluruhnya</span></div>
+      <div class="rk ${tertua && lama(tertua) > BATAS_LAMBAT ? 'merah' : 'abu'}"><small>Terlama belum selesai</small><strong>${tertua ? (lama(tertua) === 0 ? 'Hari ini' : lama(tertua) + ' hari') : '-'}</strong><span class="muted kecil">${tertua ? esc((tertua.no_servis || '') + ' ' + tertua.nama_customer) : 'Tidak ada servis berjalan'}</span></div>`;
+    const daftar = [['', 'Semua', rows.length], ['tunggu', 'Menunggu', hitung('tunggu')], ['proses', 'Diproses', hitung('proses')],
+      ['selesai', 'Selesai', hitung('selesai')], ['batal', 'Batal', hitung('batal')]];
+    document.getElementById('chipStatus').innerHTML = daftar.map(([k, t, n]) =>
+      `<button type="button" class="chip ${filter === k ? 'on' : ''}" data-st="${k}">${t}<b>${n}</b></button>`).join('');
+  }
+
   function gambar() {
+    gambarRingkas();
     const kata = document.getElementById('cariStatus').value.trim().toLowerCase();
-    const filter = document.getElementById('filterStatus').value;
     tbl.gambar(rows.filter((r) => {
       if (filter && statusServis(r).kelas !== filter) return false;
       if (!kata) return true;
-      return [r.no_servis, r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp].some((v) => String(v || '').toLowerCase().includes(kata));
+      return [r.no_servis, r.nama_customer, r.no_hp, r.merk_hp, r.tipe_hp, r.kerusakan].some((v) => String(v || '').toLowerCase().includes(kata));
     }));
   }
 
   async function muat() {
     const { data, error } = await db.from('servis')
-      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,sparepart')
+      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_cancel,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,sparepart,biaya,garansi')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(200);
@@ -790,23 +828,23 @@ async function viewStatusServis() {
 
   async function simpanTanggal(id, field, nilai) {
     const r = rows.find((x) => x.id === id);
-    if (!r) return;
+    if (!r) return false;
     const baru = { ...r, [field]: nilai || null };
     if (baru.tanggal_proses && baru.tanggal_proses < baru.tanggal_masuk) {
       toast('Tanggal proses tidak boleh sebelum tanggal masuk');
-      return gambar();
+      { gambar(); return false; }
     }
     if (baru.tanggal_cancel && baru.tanggal_selesai) {
       toast('Tanggal cancel dan tanggal selesai tidak bisa terisi bersamaan');
-      return gambar();
+      { gambar(); return false; }
     }
     if (baru.tanggal_cancel && baru.tanggal_cancel < (baru.tanggal_proses || baru.tanggal_masuk)) {
       toast('Tanggal cancel tidak boleh sebelum tanggal proses atau tanggal masuk');
-      return gambar();
+      { gambar(); return false; }
     }
     if (baru.tanggal_selesai && baru.tanggal_selesai < (baru.tanggal_proses || baru.tanggal_masuk)) {
       toast('Tanggal selesai tidak boleh sebelum tanggal proses atau tanggal masuk');
-      return gambar();
+      { gambar(); return false; }
     }
     // Pembatalan mengembalikan stok sparepart; batal pembatalan memakainya lagi
     const berubahCancel = field === 'tanggal_cancel' && !!r.tanggal_cancel !== !!nilai;
@@ -816,12 +854,12 @@ async function viewStatusServis() {
       spareServis.forEach((s) => { butuh[s.barang_id] = -(Number(s.qty) || 0) + (butuh[s.barang_id] || 0); });
       let kurang = [];
       try { kurang = yangAkanMinus(await muatBarang(false), butuh); } catch (er) { /* abaikan, simpan tetap lanjut */ }
-      if (kurang.length && !confirm('Stok tidak cukup untuk:\n- ' + kurang.join('\n- ') + '\n\nTetap batalkan pembatalan servis ini?')) return gambar();
+      if (kurang.length && !confirm('Stok tidak cukup untuk:\n- ' + kurang.join('\n- ') + '\n\nTetap batalkan pembatalan servis ini?')) { gambar(); return false; }
     }
     const { error } = await db.from('servis').update({ [field]: nilai || null }).eq('id', id);
     if (error) {
       toast('Gagal menyimpan: ' + pesanError(error));
-      return gambar();
+      gambar(); return false;
     }
     r[field] = nilai || null;
     if (berubahCancel) {
@@ -836,26 +874,73 @@ async function viewStatusServis() {
       } catch (er) {
         toast('Tanggal tersimpan, tetapi stok gagal diperbarui: ' + pesanError(er));
       }
-      return gambar();
+      gambar(); return true;
     }
     toast('Tersimpan');
     gambar();
+    return true;
   }
 
-  box.addEventListener('change', (e) => {
-    const inp = e.target.closest('input[data-f]');
-    if (inp) simpanTanggal(inp.dataset.id, inp.dataset.f, inp.value);
-  });
+
+  function kabariWa(r) {
+    const teks = [
+      `Halo ${r.nama_customer}, HP Anda (${namaHp(r)}) sudah selesai diservis.`,
+      `Kerusakan: ${r.kerusakan}`,
+      `Biaya: ${rupiah(r.biaya)}`,
+      r.garansi ? `Garansi: ${r.garansi}` : '',
+      '',
+      `Silakan diambil di ${namaToko()}. Terima kasih.`
+    ].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
+    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(teks)}`, '_blank', 'noopener');
+  }
+
+  function bukaUbahTanggal(r) {
+    const el = bukaModal('Ubah tanggal - ' + (r.no_servis || r.nama_customer), `
+      <form id="formTgl" class="form-modal">
+        <p class="muted" style="margin-top:0">${esc(r.nama_customer)} &middot; ${esc(namaHp(r))}<br>Masuk: ${tglIndo(r.tanggal_masuk)}</p>
+        <label>Tanggal proses<input type="date" name="tanggal_proses" value="${esc(r.tanggal_proses || '')}"></label>
+        <label>Tanggal selesai<input type="date" name="tanggal_selesai" value="${esc(r.tanggal_selesai || '')}"></label>
+        <label>Tanggal cancel<input type="date" name="tanggal_cancel" value="${esc(r.tanggal_cancel || '')}"></label>
+        <div class="row"><button class="btn" type="submit">Simpan</button><button class="btn ghost" type="button" data-tutup>Batal</button></div>
+      </form>`);
+    el.querySelector('#formTgl').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const ubah = ['tanggal_proses', 'tanggal_selesai', 'tanggal_cancel']
+        .filter((k) => (f[k].value || null) !== (r[k] || null));
+      // yang dikosongkan diproses lebih dulu agar aturan tanggal tidak saling bentrok
+      ubah.sort((x, y) => (f[x].value ? 1 : 0) - (f[y].value ? 1 : 0));
+      for (const k of ubah) {
+        if (!(await simpanTanggal(r.id, k, f[k].value))) return;
+      }
+      tutupModal();
+    });
+  }
+
   box.addEventListener('click', (e) => {
+    const ambil = (atr) => { const t = e.target.closest(`[${atr}]`); return t ? rows.find((x) => x.id === t.getAttribute(atr)) : null; };
     const lihat = e.target.closest('[data-lihat]');
     if (lihat) { location.hash = '#/servis/nota/' + lihat.dataset.lihat; return; }
-    const btn = e.target.closest('[data-hariini]');
-    if (!btn) return;
-    const [id, field] = btn.dataset.hariini.split('|');
-    simpanTanggal(id, field, hariIni());
+    let r;
+    if ((r = ambil('data-ubah'))) return bukaUbahTanggal(r);
+    if ((r = ambil('data-mulai'))) return simpanTanggal(r.id, 'tanggal_proses', hariIni());
+    if ((r = ambil('data-selesai'))) return simpanTanggal(r.id, 'tanggal_selesai', hariIni());
+    if ((r = ambil('data-wa'))) return kabariWa(r);
+    if ((r = ambil('data-batal'))) {
+      if (confirm(`Batalkan servis ${r.nama_customer} - ${namaHp(r)}? Stok sparepart akan dikembalikan.`)) simpanTanggal(r.id, 'tanggal_cancel', hariIni());
+      return;
+    }
+    if ((r = ambil('data-aktif'))) {
+      if (confirm('Aktifkan kembali servis ini?')) simpanTanggal(r.id, 'tanggal_cancel', '');
+    }
+  });
+  document.getElementById('chipStatus').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-st]');
+    if (!c) return;
+    filter = c.dataset.st;
+    gambar();
   });
   document.getElementById('cariStatus').addEventListener('input', gambar);
-  document.getElementById('filterStatus').addEventListener('change', gambar);
 
   muat();
 }
@@ -880,7 +965,7 @@ const stDot = (st) => `<span class="stdot ${st.kelas}">${st.teks}</span>`;
 const kodeTeks = (v) => (v ? esc(v) : '<span class="muted">-</span>');
 
 // kolom: [{ t, sort(r) -> nilai, num, kelas, sel(r, i) -> html }]
-function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahAwal = 'desc' }) {
+function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahAwal = 'desc', kartu = false }) {
   let idx = urutAwal, arah = arahAwal, terakhir = [], sembunyi = new Set();
   function terurut(rows) {
     const data = rows.slice();
@@ -900,12 +985,12 @@ function tabelRef(box, { kolom, aksi, kosong, catatan = '', urutAwal = -1, arahA
     const kol = kolom.map((k, i) => [k, i]).filter(([, i]) => !sembunyi.has(i));
     box.className = '';
     if (!data.length) { box.innerHTML = kosong || '<p class="muted">Tidak ada data.</p>'; return; }
-    box.innerHTML = `<div class="tablewrap"><table class="tbl-ref">
+    box.innerHTML = `<div class="tablewrap"><table class="tbl-ref ${kartu ? 'tbl-kartu' : ''}">
       <thead><tr><th class="c-no">No</th>${kol.map(([k, i]) => `<th class="${k.num ? 'num' : ''} ${k.sort ? 'urut' : ''}" ${k.sort ? `data-urut="${i}"` : ''}>${k.t}${k.sort
         ? `<span class="srt"><i class="${idx === i && arah === 'asc' ? 'on' : ''}">&#9650;</i><i class="${idx === i && arah === 'desc' ? 'on' : ''}">&#9660;</i></span>` : ''}</th>`).join('')}${aksi ? '<th class="c-aksi">Aksi</th>' : ''}</tr></thead>
       <tbody>${data.map((r, n) => `<tr>
         <td class="c-no">${n + 1}</td>
-        ${kol.map(([k]) => `<td class="${k.num ? 'num' : ''} ${k.kelas || ''}">${k.sel(r, n)}</td>`).join('')}
+        ${kol.map(([k]) => `<td class="${k.num ? 'num' : ''} ${k.kelas || ''}" data-l="${esc(String(k.t).replace(/<[^>]*>/g, ''))}">${k.sel(r, n)}</td>`).join('')}
         ${aksi ? `<td class="c-aksi">${aksi(r)}</td>` : ''}</tr>`).join('')}</tbody></table></div>${catatan ? `<p class="muted" style="margin:8px 0 0">${catatan}</p>` : ''}`;
   }
   box.addEventListener('click', (e) => {
