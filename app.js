@@ -1062,7 +1062,7 @@ function komboEl() {
   m.className = 'kombo-menu kombo-float';
   m.setAttribute('role', 'listbox');
   m.hidden = true;
-  m.style.cssText = 'position:fixed;right:auto;top:0;left:0;z-index:400;box-sizing:border-box';
+  m.style.cssText = 'overscroll-behavior:contain;position:fixed;right:auto;top:0;left:0;z-index:400;box-sizing:border-box';
   m.addEventListener('mousedown', (e) => {
     e.preventDefault(); // kotak ketik tetap fokus
     const it = e.target.closest('.kombo-item');
@@ -1107,15 +1107,27 @@ function komboGambar() {
     m.innerHTML = `<div class="kombo-daftar">${hasil.map((x, i) =>
       `<div class="kombo-item ${i === komboState.idx ? 'aktif' : ''}" data-i="${i}" role="option">${def.baris ? def.baris(x) : esc(def.teks(x))}</div>`).join('')}</div>`;
   }
-  const r = input.getBoundingClientRect();
   m.hidden = false;
+  komboPosisi(true);
+  const aktif = m.querySelector('.kombo-item.aktif');
+  if (aktif && komboState.kunci) aktif.scrollIntoView({ block: 'nearest' });
+  komboState.kunci = false;
+}
+// Hanya memindah menu (tanpa membangun ulang isinya) supaya tetap stabil saat halaman digulir
+function komboPosisi(hitungSisi) {
+  const { input } = komboState;
+  const m = document.getElementById('komboFloat');
+  if (!input || !m || m.hidden) return;
+  const r = input.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > window.innerHeight) { komboTutup(); return; }
+  const def = komboState.def || {};
   m.style.width = Math.min(Math.max(r.width, def.lebarMin || 0), window.innerWidth - 16) + 'px';
   m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + 'px';
-  const bawah = window.innerHeight - r.bottom;
-  const tinggi = m.offsetHeight;
-  m.style.top = (bawah < tinggi + 12 && r.top > bawah ? Math.max(8, r.top - tinggi - 6) : r.bottom + 6) + 'px';
-  const aktif = m.querySelector('.kombo-item.aktif');
-  if (aktif) aktif.scrollIntoView({ block: 'nearest' });
+  if (hitungSisi) {
+    const bawah = window.innerHeight - r.bottom;
+    komboState.atas = (bawah < m.offsetHeight + 12 && r.top > bawah);
+  }
+  m.style.top = (komboState.atas ? Math.max(8, r.top - m.offsetHeight - 6) : r.bottom + 6) + 'px';
 }
 function komboBuka(input) {
   const def = KOMBO[input.dataset.kombo];
@@ -1150,6 +1162,7 @@ document.addEventListener('keydown', (e) => {
     if (!terbuka) { komboGambar(); return; }
     if (!komboState.hasil.length) return;
     komboState.idx = e.key === 'ArrowDown' ? Math.min(komboState.idx + 1, komboState.hasil.length - 1) : Math.max(komboState.idx - 1, 0);
+    komboState.kunci = true;
     komboGambar();
   } else if (e.key === 'Enter' && terbuka) {
     e.preventDefault();
@@ -1163,9 +1176,9 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('scroll', (e) => {
   if (!komboState.input) return;
   if (e.target && e.target.closest && e.target.closest('#komboFloat')) return;
-  komboGambar();
+  komboPosisi(false);
 }, true);
-window.addEventListener('resize', komboTutup);
+window.addEventListener('resize', () => komboPosisi(true));
 window.addEventListener('hashchange', komboTutup);
 
 const MERK_HP = ['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo'];
