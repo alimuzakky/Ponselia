@@ -489,7 +489,7 @@ td.tahap .kecil{margin-top:4px}
 
 /* ---- Menu kombo melayang (Merk HP, Supplier, Nama barang, Sparepart) ---- */
 .kombo-menu.kombo-float{position:fixed;right:auto;top:0;left:0;z-index:400}
-.kombo-float .kombo-daftar{max-height:300px}
+.kombo-float .kombo-daftar{max-height:300px;overscroll-behavior:contain}
 .kombo-item .kb{display:flex;justify-content:space-between;align-items:baseline;gap:18px}
 .kombo-item .kb small{color:var(--muted);white-space:nowrap;font-size:.8rem}
 .kombo-item .kb small.stok-rendah{color:#dc2626}
