@@ -1052,7 +1052,7 @@ function pasangBarTabel(tbl, namaFile) {
 /* ---------- Kotak pilih "kombo" untuk kolom ketik (menu melayang, tidak terpotong tabel) ---------- */
 // Cara pakai: beri atribut data-kombo="nama" pada <input>, lalu isi KOMBO.nama = { daftar, teks, baris?, pilih?, bebas?, kosong? }
 const KOMBO = {};
-const komboState = { input: null, def: null, hasil: [], idx: -1 };
+const komboState = { t: 0, input: null, def: null, hasil: [], idx: -1 };
 
 function komboEl() {
   let m = document.getElementById('komboFloat');
@@ -1132,7 +1132,7 @@ function komboPosisi(hitungSisi) {
 function komboBuka(input) {
   const def = KOMBO[input.dataset.kombo];
   if (!def) return;
-  komboState.input = input; komboState.def = def; komboState.idx = -1;
+  komboState.input = input; komboState.def = def; komboState.idx = -1; komboState.t = Date.now();
   komboGambar();
 }
 function komboPilih(i) {
@@ -1149,6 +1149,10 @@ document.addEventListener('focusin', (e) => {
   const t = e.target;
   if (t.matches && t.matches('input[data-kombo]')) komboBuka(t);
   else if (!(t.closest && t.closest('#komboFloat'))) komboTutup();
+});
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t.matches && t.matches('input[data-kombo]') && t !== komboState.input) komboBuka(t);
 });
 document.addEventListener('input', (e) => {
   if (e.target === komboState.input) { komboState.idx = -1; komboGambar(); }
@@ -1176,7 +1180,8 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('scroll', (e) => {
   if (!komboState.input) return;
   if (e.target && e.target.closest && e.target.closest('#komboFloat')) return;
-  komboPosisi(false);
+  if (Date.now() - komboState.t < 500) { komboPosisi(false); return; }
+  komboTutup();
 }, true);
 window.addEventListener('resize', () => komboPosisi(true));
 window.addEventListener('hashchange', komboTutup);
@@ -1771,6 +1776,17 @@ async function viewServis(idUbah) {
     it.classList.add('aktif');
   });
   inPilih.addEventListener('blur', tutupMenu);
+  // Menu tertutup saat halaman digulir (seperti dropdown bawaan), supaya tidak ikut bergerak
+  let tBuka = 0;
+  inPilih.addEventListener('focus', () => { tBuka = Date.now(); });
+  inPilih.addEventListener('click', () => { if (menuCust.hidden) { tBuka = Date.now(); bukaMenu(); } });
+  const saatGulir = (e) => {
+    if (!menuCust.isConnected) { document.removeEventListener('scroll', saatGulir, true); return; }
+    if (menuCust.hidden || Date.now() - tBuka < 500) return;
+    if (e.target && e.target.closest && e.target.closest('#menuCust')) return;
+    tutupMenu();
+  };
+  document.addEventListener('scroll', saatGulir, true);
   inPilih.addEventListener('change', () => {
     if (custTerpilih) return;
     // Jika yang diketik cocok dengan satu nama saja, pilih otomatis
