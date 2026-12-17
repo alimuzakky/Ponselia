@@ -58,7 +58,8 @@ const MENU = [
       { id: 'tampilan',    label: 'Tampilan',            href: '#/pengaturan/tampilan' },
       { id: 'persentase',  label: 'Persentase teknisi',  href: '#/pengaturan/persentase' },
       { id: 'kategori',    label: 'Kategori pengeluaran', href: '#/pengaturan/kategori' },
-      { id: 'nota',        label: 'Nota',                href: '#/pengaturan/nota' }
+      { id: 'nota',        label: 'Nota',                href: '#/pengaturan/nota' },
+      { id: 'impor',       label: 'Impor data',          href: '#/pengaturan/impor' }
   ] }
 ];
 
@@ -499,9 +500,414 @@ function renderHalaman() {
     if (param === 'persentase') return viewPersentase();
     if (param === 'kategori') return viewKategoriPengeluaran();
     if (param === 'nota') return viewPengNota();
+    if (param === 'impor') return viewImpor();
     return viewPembayaran();
   }
   location.hash = '#/dashboard';
+}
+
+/* ---------- Pengaturan > Impor data servis lama ---------- */
+// Pembaca .xlsx sederhana (tanpa pustaka luar): zip -> sharedStrings, styles, sheet pertama
+async function bacaZip(buf) {
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('File bukan .xlsx yang valid.');
+  const jml = dv.getUint16(e + 10, true);
+  let p = dv.getUint32(e + 16, true);
+  const dec = new TextDecoder('utf-8');
+  const files = {};
+  for (let n = 0; n < jml; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const metode = dv.getUint16(p + 10, true);
+    const ukuranZip = dv.getUint32(p + 20, true);
+    const lenNama = dv.getUint16(p + 28, true), lenEx = dv.getUint16(p + 30, true), lenKom = dv.getUint16(p + 32, true);
+    const lokal = dv.getUint32(p + 42, true);
+    const nama = dec.decode(u8.subarray(p + 46, p + 46 + lenNama));
+    p += 46 + lenNama + lenEx + lenKom;
+    if (!/^xl\/(workbook\.xml|sharedStrings\.xml|styles\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/.test(nama)) continue;
+    const mulai = lokal + 30 + dv.getUint16(lokal + 26, true) + dv.getUint16(lokal + 28, true);
+    const data = u8.subarray(mulai, mulai + ukuranZip);
+    if (metode === 0) files[nama] = dec.decode(data);
+    else if (metode === 8) {
+      const hasil = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      files[nama] = dec.decode(hasil);
+    }
+  }
+  return files;
+}
+const xmlDoc = (s) => new DOMParser().parseFromString(s, 'application/xml');
+const kolomIdx = (ref) => { const h = /^[A-Z]+/.exec(ref)[0]; let n = 0; for (const c of h) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+
+async function bacaXlsx(buf) {
+  const f = await bacaZip(buf);
+  const strings = [];
+  if (f['xl/sharedStrings.xml']) {
+    xmlDoc(f['xl/sharedStrings.xml']).querySelectorAll('si').forEach((si) => {
+      strings.push([...si.querySelectorAll('t')].map((t) => t.textContent).join(''));
+    });
+  }
+  // gaya sel: mana yang berformat tanggal
+  const adaTanggal = [];
+  if (f['xl/styles.xml']) {
+    const st = xmlDoc(f['xl/styles.xml']);
+    const kode = {};
+    st.querySelectorAll('numFmts > numFmt').forEach((n) => { kode[n.getAttribute('numFmtId')] = n.getAttribute('formatCode') || ''; });
+    st.querySelectorAll('cellXfs > xf').forEach((x) => {
+      const id = Number(x.getAttribute('numFmtId') || 0);
+      let tgl = (id >= 14 && id <= 22) || (id >= 45 && id <= 47);
+      if (kode[id]) tgl = /[dmy]/i.test(kode[id].replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''));
+      adaTanggal.push(tgl);
+    });
+  }
+  let jalur = 'xl/worksheets/sheet1.xml';
+  if (!f[jalur]) jalur = Object.keys(f).find((k) => /^xl\/worksheets\//.test(k));
+  if (!jalur) throw new Error('Lembar kerja tidak ditemukan di file.');
+  const rows = [];
+  xmlDoc(f[jalur]).querySelectorAll('sheetData > row').forEach((rw) => {
+    const baris = [];
+    rw.querySelectorAll(':scope > c').forEach((c) => {
+      const t = c.getAttribute('t');
+      const vEl = c.querySelector(':scope > v');
+      let v = vEl ? vEl.textContent : null;
+      let jenis = 'kosong';
+      if (t === 's') { v = strings[Number(v)]; jenis = 's'; }
+      else if (t === 'inlineStr') { v = [...c.querySelectorAll('is t')].map((x) => x.textContent).join(''); jenis = 's'; }
+      else if (t === 'str') jenis = 's';
+      else if (t === 'b' || t === 'e') { v = null; }
+      else if (v !== null && v !== '') {
+        v = Number(v); jenis = adaTanggal[Number(c.getAttribute('s') || 0)] ? 'd' : 'n';
+      }
+      if (v === null || v === '') return;
+      baris[kolomIdx(c.getAttribute('r'))] = { v, jenis };
+    });
+    rows.push(baris);
+  });
+  return rows;
+}
+function bacaCsv(teks) {
+  const sep = (teks.split('\n')[0].match(/;/g) || []).length > (teks.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  const rows = []; let baris = [], sel = '', q = false;
+  const simpan = () => { baris.push(sel); sel = ''; };
+  for (let i = 0; i < teks.length; i++) {
+    const ch = teks[i];
+    if (q) { if (ch === '"') { if (teks[i + 1] === '"') { sel += '"'; i++; } else q = false; } else sel += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) simpan();
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && teks[i + 1] === '\n') i++; simpan(); rows.push(baris); baris = []; }
+    else sel += ch;
+  }
+  if (sel || baris.length) { simpan(); rows.push(baris); }
+  return rows.map((r) => r.map((v) => (v === '' ? undefined : { v, jenis: 's' })));
+}
+
+const KOLOM_IMPOR = {
+  tanggal: /^tanggal|^tgl/, nama: /^nama/, hp: /^(no\.?\s*)?(hp|telp|telepon|wa|whatsapp)$|^no\.?\s*hp|^nomor/,
+  kerusakan: /^kerusakan|^keluhan/, merk: /^merk|^merek/, tipe: /^tipe|^type|^model/,
+  hpp: /^hpp|^modal/, ongkir: /^ongkir/, biaya: /^omzet|^biaya|^harga|^total/
+};
+function petaKolomImpor(header) {
+  const peta = {};
+  header.forEach((h, i) => {
+    const t = String(h ? h.v : '').trim().toLowerCase();
+    if (!t) return;
+    for (const k of Object.keys(KOLOM_IMPOR)) if (peta[k] === undefined && KOLOM_IMPOR[k].test(t)) { peta[k] = i; break; }
+  });
+  return peta;
+}
+const serialKeTanggal = (n) => { const d = new Date(Math.round((n - 25569) * 86400000)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; };
+const pad2 = (n) => String(n).padStart(2, '0');
+function tanggalImpor(sel, balik) {
+  if (!sel) return null;
+  let y, m, d;
+  if (sel.jenis === 'd') {
+    ({ y, m, d } = serialKeTanggal(sel.v));
+    // Excel membaca "1/11/2024" sebagai 11 Januari: tukar hari dan bulan bila hari <= 12
+    if (balik && d <= 12 && d !== m) { const t = d; d = m; m = t; }
+  } else {
+    const x = /^\s*(\d{1,2})\D+(\d{1,2})\D+(\d{4})\s*$/.exec(String(sel.v));
+    if (!x) return null;
+    d = Number(x[1]); m = Number(x[2]); y = Number(x[3]);
+  }
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const tes = new Date(Date.UTC(y, m - 1, d));
+  if (tes.getUTCMonth() !== m - 1) return null;
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+function angkaImpor(sel) {
+  if (!sel) return 0;
+  if (typeof sel.v === 'number') return Math.round(sel.v);
+  const t = String(sel.v).replace(/rp|\s/gi, '').replace(/\./g, '').replace(',', '.');
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n) : NaN;
+}
+const rapikanSpasi = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const kapitalKata = (s) => rapikanSpasi(s).split(' ').map((w) => {
+  if (/^\d+[gG]$/.test(w)) return w.toUpperCase();            // 5g -> 5G
+  if (/^\d/.test(w)) return w.toLowerCase();                  // 7i, 10c tetap huruf kecil
+  if (/\d/.test(w)) return w.toUpperCase();                   // a05 -> A05
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}).join(' ');
+function rapikanMerk(s) {
+  const t = rapikanSpasi(s);
+  if (!t) return null;
+  return MERK_HP.find((m) => m.toLowerCase() === t.toLowerCase()) || kapitalKata(t);
+}
+const kapitalAwal = (s) => { const t = rapikanSpasi(s); return t.charAt(0).toUpperCase() + t.slice(1); };
+const KUNCI_IMPOR = (r) => [r.tanggal, r.hp || String(r.nama || '').toLowerCase(), r.tipe.toLowerCase(), r.biaya, r.kerusakan.toLowerCase()].join('|');
+
+function olahBarisImpor(rows, balik) {
+  let h = rows.findIndex((r) => r && Object.keys(petaKolomImpor(r)).length >= 4);
+  if (h < 0) throw new Error('Baris judul kolom tidak ditemukan. Pastikan ada kolom TANGGAL, NAMA, NO HP, KERUSAKAN, MERK HP, TIPE HP, HPP, ONGKIR, dan OMZET.');
+  const peta = petaKolomImpor(rows[h]);
+  const wajib = ['tanggal', 'kerusakan', 'biaya'];
+  const hilang = wajib.filter((k) => peta[k] === undefined);
+  if (hilang.length) throw new Error('Kolom wajib tidak ditemukan: ' + hilang.join(', ') + '.');
+  const hari = hariIni();
+  const hasil = [];
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const ambil = (k) => (peta[k] === undefined ? undefined : r[peta[k]]);
+    if (!r.some((c) => c && String(c.v).trim() !== '')) continue;
+    const err = [], warn = [];
+    const tanggal = tanggalImpor(ambil('tanggal'), balik);
+    if (!tanggal) err.push('Tanggal tidak terbaca');
+    else if (tanggal > hari) err.push('Tanggal di masa depan');
+    else if (tanggal < '2015-01-01') err.push('Tanggal terlalu lama');
+    const biaya = angkaImpor(ambil('biaya'));
+    const hpp = angkaImpor(ambil('hpp'));
+    const ongkir = angkaImpor(ambil('ongkir'));
+    if (Number.isNaN(biaya) || biaya < 0) err.push('Omzet tidak valid');
+    if (Number.isNaN(hpp) || hpp < 0) err.push('HPP tidak valid');
+    if (Number.isNaN(ongkir) || ongkir < 0) err.push('Ongkir tidak valid');
+    const nama = kapitalKata(ambil('nama') ? ambil('nama').v : '');
+    let hp = rapikanHp(ambil('hp') ? ambil('hp').v : '');
+    if (hp && (hp.length < 9 || hp.length > 14)) { warn.push('Nomor HP tidak wajar, diabaikan'); hp = ''; }
+    const kerusakan = kapitalAwal(ambil('kerusakan') ? ambil('kerusakan').v : '');
+    if (!kerusakan) warn.push('Kerusakan kosong');
+    const tipe = kapitalKata(ambil('tipe') ? ambil('tipe').v : '') || '-';
+    const rec = {
+      baris: i + 1, tanggal, nama, hp, kerusakan: kerusakan || '-', merk: rapikanMerk(ambil('merk') ? ambil('merk').v : ''), tipe,
+      biaya: Number.isNaN(biaya) ? 0 : biaya, hpp: Number.isNaN(hpp) ? 0 : hpp, ongkir: Number.isNaN(ongkir) ? 0 : ongkir, err, warn
+    };
+    rec.profit = rec.biaya - rec.hpp - rec.ongkir;
+    if (!err.length && rec.profit < 0) warn.push('Rugi (HPP lebih besar dari omzet)');
+    if (!err.length && rec.biaya === 0) warn.push('Omzet 0');
+    hasil.push(rec);
+  }
+  return { rows: hasil, peta };
+}
+
+async function muatSemua(tabel, kolom, saring) {
+  const semua = [];
+  for (let a = 0; ; a += 1000) {
+    let q = db.from(tabel).select(kolom);
+    if (saring) q = saring(q);
+    const { data, error } = await q.range(a, a + 999);
+    if (error) throw error;
+    semua.push(...data);
+    if (data.length < 1000) break;
+  }
+  return semua;
+}
+
+async function viewImpor() {
+  content.innerHTML = `<h1>Pengaturan</h1>${subTabs('impor', 'pengaturan')}
+    <div class="card">
+      <h2>Impor data servis lama</h2>
+      <p class="muted">Pilih file Excel (.xlsx) atau CSV berisi data servis lama. File dibaca langsung di browser ini dan baru disimpan setelah Anda menekan tombol impor.</p>
+      <p class="muted kecil">Kolom yang dikenali: TANGGAL, NAMA, NO HP, KERUSAKAN, MERK HP, TIPE HP, HPP (atau HPP PART), ONGKIR, OMZET. Kolom PROFIT dan % PROFIT dihitung ulang oleh app. Semua transaksi masuk berstatus <b>Selesai</b> dan tidak mengurangi stok barang.</p>
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <input type="file" id="berkasImpor" accept=".xlsx,.csv,.txt">
+        <label class="cekitem"><input type="checkbox" id="balikTanggal" checked> Perbaiki tanggal yang terbalik (hari &harr; bulan)</label>
+      </div>
+      <div class="error" id="imporError" hidden></div>
+    </div>
+    <div id="imporHasil"></div>
+    <div class="card" id="imporRiwayat"><div class="muted">Memuat riwayat impor...</div></div>`;
+  const inFile = document.getElementById('berkasImpor');
+  const inBalik = document.getElementById('balikTanggal');
+  const err = document.getElementById('imporError');
+  const hasilEl = document.getElementById('imporHasil');
+  let barisMentah = null;
+
+  const tampilRiwayat = async () => {
+    const el = document.getElementById('imporRiwayat');
+    try {
+      const rows = await muatSemua('servis', 'impor_batch,tanggal_masuk,biaya', (q) => q.not('impor_batch', 'is', null));
+      const per = {};
+      rows.forEach((r) => { const b = per[r.impor_batch] = per[r.impor_batch] || { n: 0, a: r.tanggal_masuk, z: r.tanggal_masuk, omzet: 0 }; b.n++; b.omzet += Number(r.biaya || 0); if (r.tanggal_masuk < b.a) b.a = r.tanggal_masuk; if (r.tanggal_masuk > b.z) b.z = r.tanggal_masuk; });
+      const ks = Object.keys(per).sort().reverse();
+      el.innerHTML = `<h2>Riwayat impor</h2>` + (ks.length ? `<div class="tabel-geser"><table><thead><tr><th>Kode impor</th><th>Rentang tanggal</th><th class="num">Transaksi</th><th class="num">Omzet</th><th></th></tr></thead><tbody>${ks.map((k) =>
+        `<tr><td>${esc(k)}</td><td>${tglIndo(per[k].a)} &ndash; ${tglIndo(per[k].z)}</td><td class="num">${per[k].n}</td><td class="num">${rupiah(per[k].omzet)}</td><td><button class="btn small bahaya-teks" data-batal-impor="${esc(k)}">Batalkan impor</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Belum ada impor.</div>');
+    } catch (e) {
+      el.innerHTML = `<h2>Riwayat impor</h2><div class="muted">${/impor_batch/.test(pesanError(e)) ? 'Jalankan migrasi-impor.sql di Supabase terlebih dulu.' : esc(pesanError(e))}</div>`;
+    }
+  };
+  document.getElementById('imporRiwayat').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-batal-impor]');
+    if (!b) return;
+    const kode = b.dataset.batalImpor;
+    if (!confirm(`Batalkan impor ${kode}?\nSemua transaksi hasil impor ini akan dihapus, begitu juga customer yang dibuat oleh impor ini bila belum dipakai transaksi lain.`)) return;
+    b.disabled = true;
+    try {
+      const d1 = await db.from('servis').delete().eq('impor_batch', kode);
+      if (d1.error) throw d1.error;
+      const cs = await muatSemua('customers', 'id', (q) => q.eq('impor_batch', kode));
+      const dipakai = new Set((await muatSemua('servis', 'customer_id')).map((r) => r.customer_id));
+      const hapus = cs.map((c) => c.id).filter((id) => !dipakai.has(id));
+      for (let i = 0; i < hapus.length; i += 100) {
+        const d2 = await db.from('customers').delete().in('id', hapus.slice(i, i + 100));
+        if (d2.error) throw d2.error;
+      }
+      toast('Impor dibatalkan');
+    } catch (e) { alert('Gagal membatalkan: ' + pesanError(e)); }
+    tampilRiwayat();
+  });
+
+  const proses = async () => {
+    err.hidden = true; hasilEl.innerHTML = '';
+    if (!barisMentah) return;
+    try {
+      const { rows } = olahBarisImpor(barisMentah, inBalik.checked);
+      if (!rows.length) throw new Error('Tidak ada baris data di file.');
+      const [cust, servisAda] = await Promise.all([
+        muatSemua('customers', 'id,nama,no_hp'),
+        muatSemua('servis', 'tanggal_masuk,no_hp,nama_customer,tipe_hp,biaya,kerusakan')
+      ]);
+      // duplikat terhadap data yang sudah ada (hitung per kunci)
+      const adaHitung = {};
+      servisAda.forEach((s) => { const k = KUNCI_IMPOR({ tanggal: s.tanggal_masuk, hp: rapikanHp(s.no_hp), nama: (s.nama_customer === 'Pelanggan lama' ? '' : (s.nama_customer || '')), tipe: s.tipe_hp || '', biaya: Number(s.biaya), kerusakan: s.kerusakan || '' }); adaHitung[k] = (adaHitung[k] || 0) + 1; });
+      const hpKeCust = {}; const namaKeCust = {};
+      cust.forEach((c) => { const h = rapikanHp(c.no_hp); if (h) hpKeCust[h] = c; if (!namaKeCust[c.nama.toLowerCase()]) namaKeCust[c.nama.toLowerCase()] = c; });
+      const baru = {}; // kunci -> {nama, no_hp}
+      let dobel = 0, bentrokNama = 0;
+      rows.forEach((r) => {
+        r.status = r.err.length ? 'error' : 'ok';
+        if (r.status === 'ok') {
+          const k = KUNCI_IMPOR(r);
+          if (adaHitung[k] > 0) { adaHitung[k]--; r.status = 'dobel'; dobel++; return; }
+        }
+        if (r.status !== 'ok') return;
+        if (r.hp) {
+          const c = hpKeCust[r.hp] || baru['hp:' + r.hp];
+          if (c) { if (r.nama && c.nama.toLowerCase() !== r.nama.toLowerCase()) { r.warn.push(`Nomor ini terdaftar atas nama "${c.nama}"`); bentrokNama++; } r.cust = c; }
+          else { const n = { nama: r.nama || 'Pelanggan lama', no_hp: r.hp, baru: true }; baru['hp:' + r.hp] = n; r.cust = n; }
+        } else if (r.nama) {
+          const c = namaKeCust[r.nama.toLowerCase()] || Object.values(baru).find((x) => x.nama.toLowerCase() === r.nama.toLowerCase());
+          if (c) r.cust = c;
+          else { const n = { nama: r.nama, no_hp: 'tanpa-hp-' + r.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), baru: true }; baru['nama:' + r.nama.toLowerCase()] = n; r.cust = n; }
+        } else {
+          const c = Object.values(baru).find((x) => x.no_hp === 'tanpa-hp-umum') || cust.find((x) => x.no_hp === 'tanpa-hp-umum');
+          if (c) r.cust = c;
+          else { const n = { nama: 'Pelanggan lama', no_hp: 'tanpa-hp-umum', baru: true }; baru['umum'] = n; r.cust = n; }
+        }
+      });
+      const siap = rows.filter((r) => r.status === 'ok');
+      const salah = rows.filter((r) => r.status === 'error');
+      const custBaru = [...new Set(siap.filter((r) => r.cust && r.cust.baru).map((r) => r.cust))];
+      const tgls = siap.map((r) => r.tanggal).sort();
+      const omzet = siap.reduce((a, r) => a + r.biaya, 0), profit = siap.reduce((a, r) => a + r.profit, 0);
+      const adaWarn = siap.filter((r) => r.warn.length).length;
+      hasilEl.innerHTML = `<div class="card">
+        <h2>Pratinjau</h2>
+        <div class="ringkas-status">
+          <div class="rk"><small>Siap diimpor</small><strong>${siap.length}</strong><span class="muted kecil">${tgls.length ? tglIndo(tgls[0]) + ' – ' + tglIndo(tgls[tgls.length - 1]) : '-'}</span></div>
+          <div class="rk"><small>Sudah ada (dilewati)</small><strong>${dobel}</strong></div>
+          <div class="rk"><small>Salah (dilewati)</small><strong>${salah.length}</strong></div>
+          <div class="rk"><small>Customer baru</small><strong>${custBaru.length}</strong></div>
+          <div class="rk"><small>Total omzet</small><strong>${rupiah(omzet)}</strong></div>
+          <div class="rk"><small>Total profit</small><strong>${rupiah(profit)}</strong></div>
+        </div>
+        ${adaWarn ? `<p class="muted kecil">${adaWarn} baris punya catatan (kuning). Tetap diimpor, tapi sebaiknya dicek.</p>` : ''}
+        <div class="row" style="gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap">
+          <label class="cekitem"><input type="checkbox" id="hanyaMasalah"> Tampilkan hanya yang bermasalah / ada catatan</label>
+        </div>
+        <div class="tabel-geser" style="max-height:420px;overflow:auto"><table><thead><tr><th>Baris</th><th>Tanggal</th><th>Customer</th><th>HP</th><th>Kerusakan</th><th class="num">Omzet</th><th class="num">HPP</th><th class="num">Profit</th><th>Catatan</th></tr></thead><tbody id="imporBody"></tbody></table></div>
+        <div class="row" style="margin-top:12px;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn" id="btnImpor" ${siap.length ? '' : 'disabled'}>Impor ${siap.length} transaksi</button>
+          <span class="muted kecil" id="imporProg"></span>
+        </div></div>`;
+      const body = document.getElementById('imporBody');
+      const gambar = () => {
+        const hm = document.getElementById('hanyaMasalah').checked;
+        body.innerHTML = rows.filter((r) => !hm || r.status !== 'ok' || r.warn.length).slice(0, 500).map((r) => {
+          const cat = r.status === 'dobel' ? 'Sudah ada, dilewati' : [...r.err, ...r.warn].join('; ');
+          const warna = r.status === 'error' ? 'color:#dc2626' : r.status === 'dobel' ? 'color:#6b7280' : r.warn.length ? 'color:#b45309' : '';
+          return `<tr><td>${r.baris}</td><td>${r.tanggal ? tglIndo(r.tanggal) : '-'}</td><td>${esc(r.nama || '-')}</td><td>${esc(r.hp || '-')}</td><td>${esc(r.kerusakan)}<div class="muted kecil">${esc([r.merk, r.tipe].filter(Boolean).join(' '))}</div></td><td class="num">${rupiah(r.biaya)}</td><td class="num">${rupiah(r.hpp)}</td><td class="num">${rupiah(r.profit)}</td><td class="kecil" style="${warna}">${esc(cat)}</td></tr>`;
+        }).join('') + (rows.length > 500 && !hm ? `<tr><td colspan="9" class="muted center">Menampilkan 500 baris pertama dari ${rows.length}.</td></tr>` : '');
+      };
+      gambar();
+      document.getElementById('hanyaMasalah').addEventListener('change', gambar);
+      document.getElementById('btnImpor').addEventListener('click', () => simpanImpor(siap, custBaru, document.getElementById('btnImpor'), document.getElementById('imporProg'), tampilRiwayat, hasilEl));
+    } catch (e) { err.textContent = e.message || pesanError(e); err.hidden = false; }
+  };
+
+  inFile.addEventListener('change', async () => {
+    const f = inFile.files[0];
+    barisMentah = null; hasilEl.innerHTML = ''; err.hidden = true;
+    if (!f) return;
+    try {
+      barisMentah = /\.xlsx$/i.test(f.name) ? await bacaXlsx(await f.arrayBuffer()) : bacaCsv(await f.text());
+      await proses();
+    } catch (e) { err.textContent = 'File tidak bisa dibaca: ' + (e.message || e); err.hidden = false; }
+  });
+  inBalik.addEventListener('change', proses);
+  tampilRiwayat();
+}
+
+async function simpanImpor(siap, custBaru, btn, prog, selesai, hasilEl) {
+  if (!confirm(`Impor ${siap.length} transaksi servis${custBaru.length ? ` dan buat ${custBaru.length} customer baru` : ''}?`)) return;
+  btn.disabled = true;
+  const now = new Date();
+  const batch = `IMP-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  let masuk = 0;
+  try {
+    // 1) customer baru
+    prog.textContent = 'Membuat customer...';
+    for (let i = 0; i < custBaru.length; i += 200) {
+      const potong = custBaru.slice(i, i + 200);
+      const { data, error } = await db.from('customers').insert(potong.map((c) => ({ nama: c.nama, no_hp: c.no_hp, impor_batch: batch }))).select('id,no_hp');
+      if (error) throw error;
+      data.forEach((d) => { const c = potong.find((x) => x.no_hp === d.no_hp); if (c) c.id = d.id; });
+    }
+    // 2) nomor servis: lanjutkan dari nomor yang sudah ada per hari
+    const ada = await muatSemua('servis', 'no_servis', (q) => q.like('no_servis', 'SV-%'));
+    const terakhir = {};
+    ada.forEach((r) => { const m = /^(SV-\d{8}-)(\d+)$/.exec(r.no_servis || ''); if (m) terakhir[m[1]] = Math.max(terakhir[m[1]] || 0, Number(m[2])); });
+    const urut = siap.slice().sort((a, b) => (a.tanggal === b.tanggal ? a.baris - b.baris : a.tanggal < b.tanggal ? -1 : 1));
+    const payload = urut.map((r) => {
+      const pre = 'SV-' + r.tanggal.replace(/-/g, '') + '-';
+      terakhir[pre] = (terakhir[pre] || 0) + 1;
+      return {
+        no_servis: pre + String(terakhir[pre]).padStart(3, '0'),
+        customer_id: r.cust.id, tanggal_masuk: r.tanggal, nama_customer: r.cust.nama, no_hp: r.hp || '',
+        merk_hp: r.merk, tipe_hp: r.tipe, kerusakan: r.kerusakan, ket_kerusakan: r.kerusakan,
+        jenis_kerusakan: jenisKerusakanServis({ kerusakan: r.kerusakan }),
+        biaya: r.biaya, hpp: r.hpp, ongkir: r.ongkir, profit: r.profit, sparepart: [],
+        persen_teknisi: 0, bagian_teknisi: 0,
+        tanggal_proses: r.tanggal, tanggal_selesai: r.tanggal,
+        created_at: r.tanggal + 'T12:00:00+07:00', impor_batch: batch
+      };
+    });
+    for (let i = 0; i < payload.length; i += 200) {
+      prog.textContent = `Menyimpan transaksi... ${masuk} / ${payload.length}`;
+      const { error } = await db.from('servis').insert(payload.slice(i, i + 200));
+      if (error) throw error;
+      masuk += Math.min(200, payload.length - i);
+    }
+    prog.textContent = '';
+    hasilEl.innerHTML = `<div class="card"><h2>Impor selesai</h2><p>${masuk} transaksi servis dan ${custBaru.length} customer baru berhasil dimasukkan (kode impor <b>${esc(batch)}</b>).</p>
+      <p class="muted kecil">Lihat hasilnya di Servis &gt; Daftar transaksi. Kalau ada yang keliru, batalkan lewat Riwayat impor di bawah.</p>
+      <a class="btn" href="#/servis/daftar">Buka daftar transaksi</a></div>`;
+  } catch (e) {
+    const p = pesanError(e);
+    prog.textContent = '';
+    hasilEl.insertAdjacentHTML('afterbegin', `<div class="card"><div class="error">Impor berhenti: ${/impor_batch/.test(p) ? 'kolom impor_batch belum ada. Jalankan migrasi-impor.sql di Supabase, lalu ulangi.' : esc(p)}${masuk ? `<br>${masuk} transaksi sudah masuk (kode impor ${esc(batch)}). Batalkan lewat Riwayat impor, atau ulangi impor: baris yang sudah masuk akan dilewati.` : ''}</div></div>`);
+    btn.disabled = false;
+  }
+  selesai();
 }
 
 function viewBelumAda(judul) {
