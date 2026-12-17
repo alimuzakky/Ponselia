@@ -302,6 +302,7 @@ function renderLogin() {
   app.innerHTML = `
     <div class="login">
       <div class="card">
+        <img class="logo-login" src="logo.png" alt="" width="72" height="72">
         <h1>${esc(CONFIG.NAMA_TOKO)}</h1>
         <p class="muted">Masuk untuk melanjutkan</p>
         <form id="formLogin">
@@ -358,7 +359,7 @@ function renderShell() {
   app.innerHTML = `
     <div class="shell">
       <header class="topbar">
-        <span class="brand"><span class="logo">P</span><span class="brand-nama">${esc(namaToko())}</span></span>
+        <span class="brand"><img class="logo" src="logo.png" alt="" width="30" height="30"><span class="brand-nama">${esc(namaToko())}</span></span>
         <button class="btn-ikon tgl-nav" id="btnRingkas" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">${ikon('collapse')}</button>
         <div class="pop-wrap">
           <button class="btn ghost small" id="btnPintas" type="button">${ikon('bolt')}<span>Pintasan</span></button>
