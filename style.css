@@ -497,3 +497,7 @@ td.tahap .kecil{margin-top:4px}
 .kombo-item .kb small{color:var(--muted);white-space:nowrap;font-size:.8rem}
 .kombo-item .kb small.stok-rendah{color:#dc2626}
 .kombo-item.aktif .kb small{color:inherit;opacity:.75}
+
+/* Logo lengkap di bilah atas */
+.logo-penuh{display:block;height:34px;width:auto;max-width:48vw;object-fit:contain}
+:root[data-theme="dark"] .logo-penuh{background:#fff;border-radius:8px;padding:3px 8px;height:38px}
