@@ -4,6 +4,6 @@
   var gelap = false;
   try { gelap = localStorage.getItem('ponselia_tema') === 'gelap'; } catch (e) { /* abaikan */ }
   document.documentElement.dataset.theme = gelap ? 'dark' : 'light';
-  var m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', gelap ? '#1e293b' : '#ffffff');
+  var ms = document.querySelectorAll('meta[name="theme-color"]');
+  for (var i = 0; i < ms.length; i++) ms[i].setAttribute('content', gelap ? '#1e293b' : '#ffffff');
 })();
