@@ -2671,8 +2671,7 @@ function ambilTema() {
 }
 function terapkanTema(tema, simpan) {
   document.documentElement.dataset.theme = tema === 'gelap' ? 'dark' : 'light';
-  const mt = document.querySelector('meta[name="theme-color"]');
-  if (mt) mt.setAttribute('content', tema === 'gelap' ? '#1e293b' : '#ffffff');
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', tema === 'gelap' ? '#1e293b' : '#ffffff'));
   if (simpan) { try { localStorage.setItem('ponselia_tema', tema); } catch (e) { /* abaikan */ } }
 }
 
