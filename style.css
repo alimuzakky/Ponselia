@@ -55,7 +55,8 @@ main{padding:14px 14px 90px;max-width:1100px;margin:0 auto}
 
 /* HP: menu di bawah */
 @media (max-width:767px){
-  .nav{position:fixed;bottom:0;left:0;right:0;background:var(--nav-bg);border-top:1px solid var(--line);z-index:30}
+  .nav{position:fixed;bottom:0;left:0;right:0;background:var(--nav-bg);border-top:1px solid var(--line);z-index:30;padding-bottom:env(safe-area-inset-bottom)}
+  main{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 }
 /* Laptop: menu di samping */
 @media (min-width:768px){
