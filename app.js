@@ -359,7 +359,7 @@ function renderShell() {
   app.innerHTML = `
     <div class="shell">
       <header class="topbar">
-        <span class="brand"><img class="logo-penuh" src="logo-lengkap.png" alt="${esc(namaToko())}" height="34"></span>
+        <span class="brand"><img class="logo-penuh logo-terang" src="logo-lengkap.png" alt="${esc(namaToko())}" height="34"><img class="logo-penuh logo-gelap" src="logo-lengkap-gelap.png" alt="${esc(namaToko())}" height="34"></span>
         <button class="btn-ikon tgl-nav" id="btnRingkas" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">${ikon('collapse')}</button>
         <div class="pop-wrap">
           <button class="btn ghost small" id="btnPintas" type="button">${ikon('bolt')}<span>Pintasan</span></button>
@@ -2671,8 +2671,8 @@ function ambilTema() {
 }
 function terapkanTema(tema, simpan) {
   document.documentElement.dataset.theme = tema === 'gelap' ? 'dark' : 'light';
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = tema === 'gelap' ? '#0f172a' : '#0f766e';
+  const mt = document.querySelector('meta[name="theme-color"]');
+  if (mt) mt.setAttribute('content', tema === 'gelap' ? '#1e293b' : '#ffffff');
   if (simpan) { try { localStorage.setItem('ponselia_tema', tema); } catch (e) { /* abaikan */ } }
 }
 
