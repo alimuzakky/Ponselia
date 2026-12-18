@@ -503,3 +503,7 @@ td.tahap .kecil{margin-top:4px}
 .logo-gelap{display:none}
 :root[data-theme="dark"] .logo-terang{display:none}
 :root[data-theme="dark"] .logo-gelap{display:block}
+
+/* Warna dasar halaman & bilah sistem mengikuti tema */
+html{background:var(--bg);color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
