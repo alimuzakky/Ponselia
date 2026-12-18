@@ -500,4 +500,6 @@ td.tahap .kecil{margin-top:4px}
 
 /* Logo lengkap di bilah atas */
 .logo-penuh{display:block;height:34px;width:auto;max-width:48vw;object-fit:contain}
-:root[data-theme="dark"] .logo-penuh{background:#fff;border-radius:8px;padding:3px 8px;height:38px}
+.logo-gelap{display:none}
+:root[data-theme="dark"] .logo-terang{display:none}
+:root[data-theme="dark"] .logo-gelap{display:block}
