@@ -508,3 +508,11 @@ td.tahap .kecil{margin-top:4px}
 /* Warna dasar halaman & bilah sistem mengikuti tema */
 html{background:var(--bg);color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
+
+/* Nota gambar */
+.nota-gambar{max-width:900px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 2px 10px #0001}
+.nota-gambar img{display:block;width:100%;height:auto}
+@media print{
+  .nota-gambar{max-width:none;border:0;box-shadow:0;padding:0;margin:0}
+  .nota-gambar img{width:100%}
+}
