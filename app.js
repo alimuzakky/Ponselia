@@ -1290,7 +1290,7 @@ async function viewStatusServis() {
 
 
   function kabariWa(r) {
-    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(pesanWaSelesai(r))}`, '_blank', 'noopener');
+    kirimWaNota(r.id);
   }
 
   function bukaUbahTanggal(r) {
@@ -1595,6 +1595,8 @@ window.addEventListener('hashchange', komboTutup);
 
 const MERK_HP = ['Samsung', 'Oppo', 'Vivo', 'Xiaomi', 'Realme', 'iPhone', 'Infinix', 'Tecno', 'Itel', 'Advan', 'Asus', 'Huawei', 'Nokia', 'Poco', 'Lenovo'];
 KOMBO.merk = { daftar: () => MERK_HP, teks: (x) => x, bebas: true };
+const KONDISI_TERIMA = ['HP mati / tidak bisa dicek saat diterima', 'Menyala normal', 'Layar pecah', 'Layar tidak menampilkan gambar', 'Bekas terkena air', 'Ada lecet / baret', 'Bootloop / macet di logo', 'Tidak bisa charge'];
+KOMBO.kondisi = { daftar: () => KONDISI_TERIMA, teks: (x) => x, bebas: true };
 // Baris barang: nama di kiri, stok dan harga beli di kanan
 const barisBarang = (b) => `<div class="kb" style="display:flex;justify-content:space-between;align-items:baseline;gap:18px"><span>${esc(b.nama)}</span><small style="white-space:nowrap" class="${Number(b.stok) <= 0 ? 'stok-rendah' : ''}">stok ${Number(b.stok)} &middot; ${rupiah(b.harga_beli)}</small></div>`;
 
@@ -1645,6 +1647,215 @@ function nomorWa(hp) {
   return n.startsWith('0') ? '62' + n.slice(1) : n;
 }
 
+/* ---------- Nota gambar (gaya invoice) + kirim WhatsApp gambar & teks ---------- */
+const KOLOM_NOTA = 'id,no_servis,created_at,tanggal_masuk,tanggal_proses,tanggal_selesai,tanggal_cancel,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,ket_kerusakan,kelengkapan,biaya,garansi,teknisi,kondisi_terima';
+async function ambilServisNota(id) {
+  let q = await db.from('servis').select(KOLOM_NOTA).eq('id', id).maybeSingle();
+  if (q.error && /kondisi_terima/.test(q.error.message || '')) {
+    q = await db.from('servis').select(KOLOM_NOTA.replace(',kondisi_terima', '')).eq('id', id).maybeSingle();
+  }
+  if (q.error) throw q.error;
+  return q.data;
+}
+const LABEL_STATUS_NOTA = { tunggu: 'Antre', proses: 'Proses', selesai: 'Selesai', batal: 'Batal' };
+function waktuNota(r) {
+  const [y, m, d] = String(r.tanggal_masuk).split('-');
+  let teks = `${d}/${m}/${y}`;
+  if (r.created_at) {
+    const c = new Date(r.created_at);
+    const lokal = `${c.getFullYear()}-${pad2(c.getMonth() + 1)}-${pad2(c.getDate())}`;
+    const tebakan = c.getHours() === 12 && c.getMinutes() === 0; // data impor lama: jam tidak diketahui
+    if (lokal === r.tanggal_masuk && !tebakan) teks += ` ${pad2(c.getHours())}:${pad2(c.getMinutes())}`;
+  }
+  return teks;
+}
+function muatGambar(src) {
+  return new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+}
+async function gambarNota(r, tanpaLogo) {
+  const S = 2, W = 1200, P = 64;
+  const toko = namaToko(), pn = PENGATURAN.nota;
+  const FONT = 'Arial, Helvetica, "Liberation Sans", sans-serif';
+  const logo = tanpaLogo ? null : await muatGambar('logo-lengkap.png');
+  const ukur = document.createElement('canvas').getContext('2d');
+  const bungkus = (teks, lebar, font) => {
+    ukur.font = font; const baris = [];
+    String(teks).split('\n').forEach((para) => {
+      let cur = '';
+      para.split(/\s+/).forEach((w) => {
+        const coba = cur ? cur + ' ' + w : w;
+        if (ukur.measureText(coba).width > lebar && cur) { baris.push(cur); cur = w; } else cur = coba;
+      });
+      baris.push(cur);
+    });
+    return baris;
+  };
+  const status = LABEL_STATUS_NOTA[statusServis(r).kelas] || '-';
+  const kiri = [['Pelanggan', r.nama_customer], ['No. HP', r.no_hp || '-'], ['Teknisi', r.teknisi || '-']];
+  const kanan = [['Perangkat', namaHp(r) || '-'], ['Kelengkapan', r.kelengkapan || '-'], ['IMEI', r.imei || '-']];
+  const ket = String(r.kerusakan || '-');
+  const kondisi = String(r.kondisi_terima || '').trim();
+  const lebarIsi = W - 2 * P - 44;
+  const barisKet = bungkus(ket, lebarIsi, `22px ${FONT}`);
+  const barisKondisi = kondisi ? bungkus(kondisi, lebarIsi, `22px ${FONT}`) : [];
+  const barisKaki = bungkus(catatanKaki(), W - 2 * P, `20px ${FONT}`);
+  const barisGaransi = r.garansi ? bungkus('Garansi: ' + r.garansi, W - 2 * P - 560, `20px ${FONT}`) : [];
+  const logoH = 70, logoW = logo ? Math.round(logo.width * logoH / logo.height) : 0;
+  const alamat = [pn.alamat, pn.telepon ? 'WhatsApp: ' + pn.telepon : ''].filter(Boolean);
+  const alamatBaris = alamat.flatMap((t) => bungkus(t, 560, `21px ${FONT}`));
+
+  // tinggi total
+  const tHeader = Math.max(70 + 14 + alamatBaris.length * 28, 150);
+  const tInfo = 30 + kiri.length * 44 + 14;
+  const tBlok = (n) => 28 + 30 + n * 30 + 22;
+  const tinggi = P - 20 + tHeader + 24 + tInfo + 26 + tBlok(barisKet.length) + (kondisi ? 22 + tBlok(barisKondisi.length) : 0) + 30 + 56 + 60 + 28 +
+    Math.max(barisGaransi.length * 28, 0) + 130 + 30 + barisKaki.length * 28 + 50;
+
+  const c = document.createElement('canvas');
+  c.width = W * S; c.height = tinggi * S;
+  const g = c.getContext('2d'); g.scale(S, S);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, tinggi);
+  g.textBaseline = 'alphabetic';
+  const teks = (t, x, y, font, warna, align) => { g.font = font; g.fillStyle = warna || '#334155'; g.textAlign = align || 'left'; g.fillText(t, x, y); };
+  const kotak = (x, y, w, h, isi, garis, rad) => {
+    g.beginPath();
+    if (rad) g.roundRect(x, y, w, h, rad); else g.rect(x, y, w, h);
+    if (isi) { g.fillStyle = isi; g.fill(); }
+    if (garis) { g.strokeStyle = garis; g.lineWidth = 2; g.stroke(); }
+  };
+
+  let y = P - 20;
+  // kepala: logo/nama toko di kiri, INVOICE di kanan
+  if (logo) g.drawImage(logo, P, y, logoW, logoH);
+  else teks(toko.toUpperCase(), P, y + 50, `bold 44px ${FONT}`, '#0f172a');
+  alamatBaris.forEach((t, i) => teks(t, P, y + logoH + 34 + i * 28, `21px ${FONT}`, '#475569'));
+  teks('INVOICE', W - P, y + 48, `bold 46px ${FONT}`, '#0f172a', 'right');
+  [['No. Nota:', r.no_servis || '-'], ['Tanggal:', waktuNota(r)], ['Status:', status]].forEach(([k, v], i) => {
+    const yy = y + 86 + i * 30;
+    teks(k, W - P - 250, yy, `21px ${FONT}`, '#475569', 'right');
+    teks(v, W - P, yy, `bold 21px ${FONT}`, '#334155', 'right');
+  });
+  y += tHeader + 6;
+  g.fillStyle = '#0f172a'; g.fillRect(P, y, W - 2 * P, 4);
+  y += 28;
+
+  // kotak data customer
+  kotak(P, y, W - 2 * P, tInfo, '#f8fafc', '#cbd5e1', 12);
+  kiri.forEach(([k, v], i) => {
+    const yy = y + 46 + i * 44;
+    teks(k, P + 28, yy, `bold 22px ${FONT}`, '#334155');
+    teks(': ' + String(v), P + 190, yy, `22px ${FONT}`, '#334155');
+  });
+  const xk = P + 620;
+  kanan.forEach(([k, v], i) => {
+    const yy = y + 46 + i * 44;
+    teks(k, xk, yy, `bold 22px ${FONT}`, '#334155');
+    const lebarNilai = W - P - 24 - (xk + 160);
+    const pot = bungkus(': ' + String(v), lebarNilai, `22px ${FONT}`)[0];
+    teks(pot, xk + 160, yy, `22px ${FONT}`, '#334155');
+  });
+  y += tInfo + 26;
+
+  const blok = (judul, baris) => {
+    const h = tBlok(baris.length);
+    kotak(P, y, W - 2 * P, h, '#f8fafc');
+    g.fillStyle = '#0f172a'; g.fillRect(P, y, 6, h);
+    teks(judul, P + 28, y + 42, `bold 22px ${FONT}`, '#334155');
+    baris.forEach((t, i) => teks(t, P + 28, y + 76 + i * 30, `22px ${FONT}`, '#334155'));
+    y += h;
+  };
+  blok('DESKRIPSI / KELUHAN:', barisKet);
+  if (kondisi) { y += 22; blok('KONDISI SAAT DITERIMA:', barisKondisi); }
+  y += 30;
+
+  // tabel
+  const xHarga = W - P - 340, xQty = W - P - 230, xTotal = W - P - 14;
+  kotak(P, y, W - 2 * P, 56, '#f1f5f9');
+  g.fillStyle = '#cbd5e1'; g.fillRect(P, y, W - 2 * P, 2);
+  teks('DESKRIPSI', P + 14, y + 36, `bold 21px ${FONT}`, '#0f172a');
+  teks('HARGA', xHarga, y + 36, `bold 21px ${FONT}`, '#0f172a', 'right');
+  teks('QTY', xQty, y + 36, `bold 21px ${FONT}`, '#0f172a', 'center');
+  teks('TOTAL', xTotal, y + 36, `bold 21px ${FONT}`, '#0f172a', 'right');
+  g.fillStyle = '#0f172a'; g.fillRect(P, y + 56, W - 2 * P, 4);
+  y += 60;
+  teks('Biaya Jasa Perbaikan', P + 14, y + 38, `22px ${FONT}`, '#334155');
+  teks(rupiah(r.biaya), xHarga, y + 38, `22px ${FONT}`, '#334155', 'right');
+  teks('1', xQty, y + 38, `22px ${FONT}`, '#334155', 'center');
+  teks(rupiah(r.biaya), xTotal, y + 38, `22px ${FONT}`, '#334155', 'right');
+  g.fillStyle = '#e2e8f0'; g.fillRect(P, y + 62, W - 2 * P, 2);
+  y += 28 + 40;
+
+  // ringkasan kanan, garansi kiri
+  const xr = W - P - 520;
+  barisGaransi.forEach((t, i) => teks(t, P + 14, y + 26 + i * 28, `20px ${FONT}`, '#475569'));
+  teks('Subtotal', xr + 16, y + 26, `22px ${FONT}`, '#334155');
+  teks(rupiah(r.biaya), W - P - 16, y + 26, `22px ${FONT}`, '#334155', 'right');
+  g.fillStyle = '#0f172a'; g.fillRect(xr, y + 44, 520, 3);
+  kotak(xr, y + 47, 520, 62, '#f8fafc');
+  teks('Total Biaya', xr + 16, y + 90, `bold 30px ${FONT}`, '#0f172a');
+  teks(rupiah(r.biaya), W - P - 16, y + 90, `bold 30px ${FONT}`, '#0f172a', 'right');
+  g.fillStyle = '#0f172a'; g.fillRect(xr, y + 109, 520, 4);
+  y += 130 + 30;
+
+  g.fillStyle = '#e2e8f0'; g.fillRect(P, y, W - 2 * P, 2);
+  barisKaki.forEach((t, i) => teks(t, W / 2, y + 44 + i * 28, `20px ${FONT}`, '#64748b', 'center'));
+  return c;
+}
+const canvasKeBlob = (c) => new Promise((ok, gagal) => { try { c.toBlob((b) => (b ? ok(b) : gagal(new Error('Gambar kosong'))), 'image/png'); } catch (e) { gagal(e); } });
+// Buat PNG nota; bila logo membuat kanvas "tercemar" (mis. dibuka dari file lokal), ulangi tanpa logo
+async function buatBlobNota(r) {
+  try { return await canvasKeBlob(await gambarNota(r)); } catch (e) { return canvasKeBlob(await gambarNota(r, true)); }
+}
+const namaBerkasNota = (r) => `Nota_${r.no_servis || r.id}.png`;
+
+function teksWaNota(r) {
+  if (statusServis(r).kelas === 'selesai') return pesanWaSelesai(r);
+  return `Halo ${r.nama_customer}, berikut nota servis ${namaHp(r)} (${r.no_servis || '-'}) dari ${namaToko()}. Terima kasih.`;
+}
+
+// Jendela "Kirim WhatsApp": gambar nota + teks pesan
+async function kirimWaNota(idAtauServis) {
+  const kotakModal = bukaModal('Kirim nota via WhatsApp', '<div class="muted">Menyiapkan nota...</div>', { lebar: 520 });
+  let r, blob, url;
+  try {
+    r = typeof idAtauServis === 'object' ? idAtauServis : await ambilServisNota(idAtauServis);
+    if (!r) throw new Error('Data servis tidak ditemukan.');
+    if (!r.created_at || !('teknisi' in r) || !('kelengkapan' in r)) r = await ambilServisNota(r.id);
+    blob = await buatBlobNota(r);
+    url = URL.createObjectURL(blob);
+  } catch (e) { kotakModal.querySelector('.modal-isi').textContent = 'Gagal menyiapkan nota: ' + pesanError(e); return; }
+  const teks = teksWaNota(r);
+  const berkas = new File([blob], namaBerkasNota(r), { type: 'image/png' });
+  const bisaBagi = !!(navigator.canShare && navigator.canShare({ files: [berkas] }));
+  const nomor = nomorWa(r.no_hp);
+  const adaNomor = nomor.length >= 9;
+  kotakModal.querySelector('.modal-isi').innerHTML = `
+    <img src="${url}" alt="Nota" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
+    <div class="pratinjau-wa" style="margin:10px 0">${esc(teks)}</div>
+    <div id="infoWa" class="muted kecil" style="margin-bottom:8px">Gambar nota dan teks di atas dikirim ke ${esc(r.nama_customer)}${adaNomor ? ' (' + esc(r.no_hp) + ')' : ''}.</div>
+    <div class="col-aksi" style="display:grid;gap:8px">
+      ${bisaBagi ? `<button class="btn" id="waBagi" style="background:#16a34a">Bagikan gambar + teks ke WhatsApp</button>` : ''}
+      ${adaNomor ? `<button class="btn ${bisaBagi ? 'ghost' : ''}" id="waChat" ${bisaBagi ? '' : 'style="background:#16a34a"'}>Buka chat WhatsApp + salin gambar</button>` : ''}
+      <button class="btn ghost" id="waUnduh">Unduh gambar</button>
+    </div>`;
+  const info = (t) => { kotakModal.querySelector('#infoWa').textContent = t; };
+  const unduh = () => { const a = document.createElement('a'); a.href = url; a.download = namaBerkasNota(r); document.body.appendChild(a); a.click(); a.remove(); };
+  kotakModal.querySelector('#waUnduh').addEventListener('click', unduh);
+  const bagi = kotakModal.querySelector('#waBagi');
+  if (bagi) bagi.addEventListener('click', async () => {
+    try { await navigator.share({ files: [berkas], text: teks }); info('Terkirim ke menu bagikan. Pilih WhatsApp lalu kontak ' + r.nama_customer + (adaNomor ? ' (' + r.no_hp + ').' : '.')); }
+    catch (e) { if (e && e.name !== 'AbortError') info('Gagal membagikan: ' + (e.message || e)); }
+  });
+  const chat = kotakModal.querySelector('#waChat');
+  if (chat) chat.addEventListener('click', async () => {
+    let tersalin = false;
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); tersalin = true; } catch (e) { /* tidak didukung */ }
+    window.open(`https://wa.me/${nomor}?text=${encodeURIComponent(teks)}`, '_blank', 'noopener');
+    if (tersalin) info('Gambar nota sudah disalin. Di chat WhatsApp, tempel gambar (tekan lama lalu Tempel, atau Ctrl+V), lalu kirim.');
+    else { unduh(); info('Browser tidak bisa menyalin gambar, jadi gambar diunduh. Lampirkan gambar itu di chat WhatsApp.'); }
+  });
+}
+
 async function viewNotaServis(id) {
   if (!id) return viewPilihNota();
 
@@ -1654,56 +1865,29 @@ async function viewNotaServis(id) {
     <div id="notaBox" class="muted">Memuat...</div>`;
   const box = document.getElementById('notaBox');
 
-  const { data: r, error } = await db.from('servis')
-    .select('id,tanggal_masuk,nama_customer,no_hp,merk_hp,tipe_hp,kerusakan,biaya,garansi')
-    .eq('id', id).maybeSingle();
-  if (error) return tampilkanError(box, error);
-  if (!r) { box.textContent = 'Data servis tidak ditemukan.'; return; }
-
-  const toko = namaToko();
-  const pn = PENGATURAN.nota;
-  const kontak = [pn.alamat, pn.telepon ? 'Telp: ' + pn.telepon : ''].filter(Boolean).map(esc).join('<br>');
+  let r, blob;
+  try {
+    r = await ambilServisNota(id);
+    if (!r) { box.textContent = 'Data servis tidak ditemukan.'; return; }
+    blob = await buatBlobNota(r);
+  } catch (error) { return tampilkanError(box, error); }
+  const url = URL.createObjectURL(blob);
   box.className = '';
   box.innerHTML = `
     <style>${gayaCetakNota()}</style>
     <p class="noprint"><a href="#/servis/nota">&larr; Pilih servis lain</a></p>
-    <div class="nota" id="nota">
-      <div class="nota-judul">NOTA SERVIS</div>
-      ${kontak ? `<div class="nota-kontak">${kontak}</div>` : ''}
-      <table class="nota-tbl">
-        <tr><td>Nama toko</td><td>:</td><td>${esc(toko)}</td></tr>
-        <tr><td>Tanggal masuk</td><td>:</td><td>${tglIndo(r.tanggal_masuk)}</td></tr>
-        <tr><td>Nama customer</td><td>:</td><td>${esc(r.nama_customer)}</td></tr>
-        <tr><td>Nomor HP</td><td>:</td><td>${esc(r.no_hp)}</td></tr>
-        <tr><td>HP</td><td>:</td><td>${esc(namaHp(r))}</td></tr>
-        <tr><td>Kerusakan</td><td>:</td><td>${esc(r.kerusakan)}</td></tr>
-        <tr><td>Biaya</td><td>:</td><td><b>${rupiah(r.biaya)}</b></td></tr>
-        <tr><td>Garansi</td><td>:</td><td>${esc(r.garansi || '-')}</td></tr>
-      </table>
-      <p class="nota-foot">${esc(catatanKaki())}</p>
-    </div>
-    <div class="row noprint">
+    <div class="nota-gambar"><img id="notaImg" src="${url}" alt="Nota servis ${esc(r.no_servis || '')}"></div>
+    <div class="row noprint" style="margin-top:12px">
       <button class="btn" id="btnCetak">🖨️ Cetak</button>
       <button class="btn" id="btnWa" style="background:#16a34a">Kirim via WhatsApp</button>
+      <button class="btn ghost" id="btnUnduh">Unduh gambar</button>
     </div>
-    <p class="muted noprint" style="margin-top:10px">PIN dan pola kunci HP tidak dicantumkan di nota.</p>`;
+    <p class="muted noprint" style="margin-top:10px">PIN dan pola kunci HP tidak dicantumkan di nota. Nama toko, telepon, dan catatan kaki diatur di Pengaturan &gt; Nota.</p>`;
 
   document.getElementById('btnCetak').addEventListener('click', () => window.print());
-  document.getElementById('btnWa').addEventListener('click', () => {
-    const teks = [
-      `*NOTA SERVIS - ${toko}*`,
-      '',
-      `Tanggal masuk: ${tglIndo(r.tanggal_masuk)}`,
-      `Nama customer: ${r.nama_customer}`,
-      `Nomor HP: ${r.no_hp}`,
-      `HP: ${namaHp(r)}`,
-      `Kerusakan: ${r.kerusakan}`,
-      `Biaya: ${rupiah(r.biaya)}`,
-      `Garansi: ${r.garansi || '-'}`,
-      '',
-      catatanKaki()
-    ].join('\n');
-    window.open(`https://wa.me/${nomorWa(r.no_hp)}?text=${encodeURIComponent(teks)}`, '_blank', 'noopener');
+  document.getElementById('btnWa').addEventListener('click', () => kirimWaNota(r));
+  document.getElementById('btnUnduh').addEventListener('click', () => {
+    const a = document.createElement('a'); a.href = url; a.download = namaBerkasNota(r); document.body.appendChild(a); a.click(); a.remove();
   });
 }
 
@@ -1783,7 +1967,7 @@ async function viewServisDaftar() {
   async function muatDaftar() {
     const kata = document.getElementById('cari').value.trim().replace(/[,()%*]/g, ' ').trim();
     let q = db.from('servis')
-      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel')
+      .select('id,no_servis,tanggal_masuk,tanggal_proses,tanggal_selesai,nama_customer,no_hp,merk_hp,tipe_hp,imei,kerusakan,kelengkapan,jenis_kunci,password_pola,biaya,garansi,customer_id,sparepart,hpp,ongkir,profit,teknisi,persen_teknisi,bagian_teknisi,tanggal_cancel,kondisi_terima')
       .order('tanggal_masuk', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(100);
@@ -1885,6 +2069,9 @@ async function viewServis(idUbah) {
               </div>
               <input name="kelengkapan_lain" placeholder="Lainnya, contoh: memory card, kabel data">
             </div>
+            <label class="full">Kondisi saat diterima <span class="muted">(opsional, tampil di nota)</span>
+              <input name="kondisi_terima" data-kombo="kondisi" autocomplete="off" placeholder="contoh: HP mati / tidak bisa dicek saat diterima">
+            </label>
           </div>
         </div>
 
@@ -2322,6 +2509,7 @@ async function viewServis(idUbah) {
         jenis_kerusakan: jenisDipilih,
         ket_kerusakan: ketKerusakan || null,
         kelengkapan: ambilKelengkapan(),
+        kondisi_terima: form.kondisi_terima.value.trim() || null,
         jenis_kunci: kunci ? jenis : null,
         password_pola: kunci,
         biaya: Number(form.biaya.value || 0),
@@ -2425,6 +2613,7 @@ async function viewServis(idUbah) {
     form.querySelectorAll('input[name="jenis_kerusakan"]').forEach((c) => { c.checked = jenisLama.includes(c.value); });
     form.ket_kerusakan.value = (Array.isArray(r.jenis_kerusakan) && r.jenis_kerusakan.length) ? (r.ket_kerusakan || '') : r.kerusakan;
     isiKelengkapan(r.kelengkapan);
+    form.kondisi_terima.value = r.kondisi_terima || '';
     if (r.jenis_kunci === 'pola' && r.password_pola) {
       form.jenis_kunci.value = 'pola';
       form.pin.value = '';
