@@ -24,7 +24,10 @@ const IKON = {
   filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
   unduh: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
   kolom: '<path d="M4 6h9M4 12h6M4 18h9"/><circle cx="17.5" cy="14.5" r="2.5"/><path d="M17.5 10v2M17.5 17v2M13 14.5h2M20 14.5h2"/>',
-  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  keluar: '<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9"/>',
+  kiri: '<path d="M15 18l-6-6 6-6"/>'
 };
 const ikon = (k) => `<svg class="ik" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[k] || ''}</svg>`;
 
@@ -360,7 +363,6 @@ function renderShell() {
     <div class="shell">
       <header class="topbar">
         <span class="brand"><img class="logo-penuh logo-terang" src="logo-lengkap.png" alt="${esc(namaToko())}" height="34"><img class="logo-penuh logo-gelap" src="logo-lengkap-gelap.png" alt="${esc(namaToko())}" height="34"></span>
-        <button class="btn-ikon tgl-nav" id="btnRingkas" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">${ikon('collapse')}</button>
         <div class="pop-wrap">
           <button class="btn ghost small" id="btnPintas" type="button">${ikon('bolt')}<span>Pintasan</span></button>
           <div class="pop" id="popPintas" hidden>
@@ -379,20 +381,91 @@ function renderShell() {
         <span class="who"><span class="who-teks"><b>${esc(namaToko())}</b><small>${esc(nama)}</small></span> <button class="btn ghost small" id="btnKeluar">Keluar</button></span>
       </header>
       <nav class="nav">
-        ${MENU.map((m) => {
-          const utama = `<a href="#/${m.id}" data-id="${m.id}" title="${esc(m.label)}"><span class="ic">${ikon(m.icon)}</span><span class="lbl">${m.label}</span>${m.sub ? '<span class="chev">▾</span>' : ''}</a>`;
-          if (!m.sub) return utama;
-          return `<div class="grp" data-id="${m.id}">${utama}<div class="subnav">${m.sub.map((s) =>
-            `<a href="${s.href}" data-sub="${s.id}">${s.label}</a>`).join('')}</div></div>`;
-        }).join('')}
+        <div class="gs-brand">
+          <img class="gs-logo" src="logo.png" alt="" width="46" height="46">
+          <div class="gs-judul"><b>${esc(namaToko())}</b><small>Servis HP</small></div>
+          <button class="gs-tgl" id="btnRingkas" type="button" title="Ciutkan menu samping" aria-label="Ciutkan menu samping">${ikon('kiri')}</button>
+        </div>
+        <div class="gs-nav">
+          <label class="gs-cari" title="Cari menu (Ctrl+K)">${ikon('search')}<input id="cariMenu" type="search" placeholder="Cari menu" autocomplete="off" aria-label="Cari menu"><kbd>Ctrl K</kbd></label>
+          ${[['UTAMA', ['dashboard', 'servis', 'pembelian', 'pengeluaran']], ['DATA', ['stok', 'customer', 'laporan']], ['SISTEM', ['pengaturan']]].map(([judul, ids]) => `
+          <div class="gs-bagian"><div class="gs-label">${judul}</div>${ids.map((id) => MENU.find((x) => x.id === id)).filter(Boolean).map((m) => {
+            const lenc = m.id === 'servis' ? '<span class="gs-lenc" id="lencServis" hidden></span>' : m.id === 'stok' ? '<span class="gs-lenc hijau" id="lencStok" hidden></span>' : '';
+            const utama = `<a href="#/${m.id}" data-id="${m.id}" title="${esc(m.label)}"><span class="ic">${ikon(m.icon)}</span><span class="lbl">${m.label}</span>${lenc}${m.sub ? '<span class="chev">▾</span>' : ''}</a>`;
+            if (!m.sub) return utama;
+            return `<div class="grp" data-id="${m.id}">${utama}<div class="subnav">${m.sub.map((x) =>
+              `<a href="${x.href}" data-sub="${x.id}">${x.label}</a>`).join('')}</div></div>`;
+          }).join('')}</div>`).join('')}
+        </div>
+        <div class="gs-bawah">
+          <button class="gs-mode" id="btnMode" type="button" title="Mode gelap">
+            <span class="ic">${ikon('sun')}</span><span class="lbl">Mode gelap</span><span class="gs-saklar"><i></i></span>
+          </button>
+          <div class="gs-user">
+            <span class="gs-av">${esc((nama[0] || 'U').toUpperCase())}</span>
+            <div class="gs-nama"><b>${esc(nama)}</b><small>${esc(namaToko())}</small></div>
+            <button class="gs-keluar btn-keluar" type="button" title="Keluar" aria-label="Keluar">${ikon('keluar')}</button>
+          </div>
+        </div>
       </nav>
       <main id="content"></main>
       <div class="tip" id="tip" hidden></div>
     </div>`;
   content = document.getElementById('content');
-  document.getElementById('btnKeluar').addEventListener('click', async () => {
+  document.querySelectorAll('#btnKeluar, .btn-keluar').forEach((b) => b.addEventListener('click', async () => {
     await db.auth.signOut();
+  }));
+
+  // Saklar mode gelap di menu samping
+  const sinkronMode = () => {
+    const gelap = document.documentElement.dataset.theme === 'dark';
+    document.getElementById('btnMode').classList.toggle('nyala', gelap);
+  };
+  sinkronMode();
+  document.getElementById('btnMode').addEventListener('click', () => {
+    terapkanTema(document.documentElement.dataset.theme === 'dark' ? 'terang' : 'gelap', true);
+    sinkronMode();
   });
+
+  // Cari menu (Ctrl+K): menyaring menu dan submenu
+  const cariMenu = document.getElementById('cariMenu');
+  const saringMenu = () => {
+    const q = cariMenu.value.trim().toLowerCase();
+    document.querySelectorAll('.gs-nav .gs-bagian').forEach((bag) => {
+      let adaIsi = false;
+      bag.querySelectorAll(':scope > a, :scope > .grp').forEach((el) => {
+        const utama = el.matches('a') ? el : el.querySelector(':scope > a');
+        const cocokUtama = !q || utama.textContent.toLowerCase().includes(q);
+        let subCocok = false;
+        el.querySelectorAll('.subnav a').forEach((sa) => {
+          const c = !q || cocokUtama || sa.textContent.toLowerCase().includes(q);
+          sa.hidden = !c; if (q && c && !cocokUtama) subCocok = true;
+        });
+        const tampil = cocokUtama || subCocok;
+        el.hidden = !tampil; if (tampil) adaIsi = true;
+        if (el.classList.contains('grp')) el.classList.toggle('buka-cari', !!q && tampil);
+      });
+      bag.hidden = !adaIsi;
+    });
+  };
+  cariMenu.addEventListener('input', saringMenu);
+  cariMenu.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      // pilih submenu yang cocok dulu, kalau tidak ada pilih menu utama pertama
+      const a = document.querySelector('.gs-bagian:not([hidden]) .grp.buka-cari .subnav a:not([hidden])') || document.querySelector('.gs-bagian:not([hidden]) a[data-id]:not([hidden])');
+      if (a) { cariMenu.value = ''; saringMenu(); location.hash = a.getAttribute('href'); cariMenu.blur(); }
+    }
+    if (e.key === 'Escape') { cariMenu.value = ''; saringMenu(); cariMenu.blur(); }
+  });
+  if (!window.__pintasMenu) {
+    window.__pintasMenu = true;
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const c = document.getElementById('cariMenu');
+        if (c && c.offsetParent !== null) { e.preventDefault(); document.body.classList.remove('nav-ringkas'); c.focus(); }
+      }
+    });
+  }
 
   // Menu samping bisa diciutkan (laptop)
   const ringkas = (nilai) => {
@@ -449,6 +522,9 @@ async function segarkanNotif() {
   const nStok = b.error ? 0 : (b.data || []).filter(stokRendah).length;
   const nServis = s.error ? 0 : (s.data || []).length;
   const total = nStok + nServis;
+  const lS = document.getElementById('lencServis'), lK = document.getElementById('lencStok');
+  if (lS) { lS.textContent = nServis > 99 ? '99+' : nServis; lS.hidden = !nServis; }
+  if (lK) { lK.textContent = nStok > 99 ? '99+' : nStok; lK.hidden = !nStok; }
   lencana.textContent = total > 99 ? '99+' : total;
   lencana.hidden = total === 0;
   pop.innerHTML = total
