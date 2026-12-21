@@ -25,6 +25,7 @@ const IKON = {
   unduh: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
   kolom: '<path d="M4 6h9M4 12h6M4 18h9"/><circle cx="17.5" cy="14.5" r="2.5"/><path d="M17.5 10v2M17.5 17v2M13 14.5h2M20 14.5h2"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   keluar: '<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9"/>',
   kiri: '<path d="M15 18l-6-6 6-6"/>'
@@ -408,6 +409,14 @@ function renderShell() {
           </div>
         </div>
       </nav>
+      <div class="scrim" id="scrim"></div>
+      <div class="bar-hp" id="barHp">
+        <a href="#/dashboard" data-id="dashboard"><span class="ic">${ikon('grid')}</span><span class="lbl">Dashboard</span></a>
+        <a href="#/servis" data-id="servis"><span class="ic">${ikon('wrench')}</span><span class="lbl">Servis</span></a>
+        <a href="#/pembelian" data-id="pembelian"><span class="ic">${ikon('cart')}</span><span class="lbl">Pembelian</span></a>
+        <a href="#/stok" data-id="stok"><span class="ic">${ikon('box')}</span><span class="lbl">Stok</span></a>
+        <button type="button" id="btnMenuHp"><span class="ic">${ikon('menu')}</span><span class="lbl">Menu</span></button>
+      </div>
       <main id="content"></main>
       <div class="tip" id="tip" hidden></div>
     </div>`;
@@ -475,7 +484,22 @@ function renderShell() {
   let awal = false;
   try { awal = localStorage.getItem('ponselia_nav') === '1'; } catch (e) { /* abaikan */ }
   ringkas(awal);
-  document.getElementById('btnRingkas').addEventListener('click', () => ringkas(!document.body.classList.contains('nav-ringkas')));
+  const tutupLaci = () => document.body.classList.remove('laci-buka');
+  document.getElementById('btnRingkas').addEventListener('click', () => {
+    if (window.innerWidth < 768) return tutupLaci();
+    ringkas(!document.body.classList.contains('nav-ringkas'));
+  });
+  // Laci menu di HP
+  document.getElementById('btnMenuHp').addEventListener('click', () => document.body.classList.add('laci-buka'));
+  document.getElementById('scrim').addEventListener('click', tutupLaci);
+  document.querySelector('.nav').addEventListener('click', (e) => {
+    const a = e.target.closest('a');
+    if (!a || window.innerWidth >= 768) return;
+    const utama = MENU.find((m) => m.id === a.dataset.id);
+    if (a.dataset.sub || (utama && !utama.sub)) tutupLaci();   // menu dengan submenu: biarkan terbuka agar submenu terlihat
+  });
+  window.addEventListener('hashchange', () => { if (window.innerWidth < 768 && !document.querySelector('.grp.open')) tutupLaci(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupLaci(); });
 
   // Popover pintasan dan notifikasi
   const pops = [['btnPintas', 'popPintas'], ['btnNotif', 'popNotif']];
@@ -540,7 +564,7 @@ function renderHalaman() {
   const param = bagian[1];
   const param2 = bagian[2];
 
-  document.querySelectorAll('.nav a').forEach((a) =>
+  document.querySelectorAll('.nav a, .bar-hp a').forEach((a) =>
     a.classList.toggle('active', a.dataset.id === halaman));
   const grupAktif = MENU.find((m) => m.id === halaman && m.sub);
   const sub = grupAktif ? (halaman === 'servis' && param === 'ubah' ? 'daftar' : (param || grupAktif.sub[0].id)) : null;
